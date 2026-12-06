@@ -469,7 +469,7 @@ void Processor::replaceSample(std::shared_ptr<Asset> next)
 {
     std::scoped_lock lock(sampleMutex);
     asset.swap(next);
-    published.store(asset, std::memory_order_release);
+    std::atomic_store_explicit(&published, std::shared_ptr<const Asset>(asset), std::memory_order_release);
     sampleChanged = true;
 }
 
@@ -538,7 +538,7 @@ juce::Result Processor::loadDemoSample()
 
 Processor::SampleView Processor::sampleView()
 {
-    const auto snapshot = published.load(std::memory_order_acquire);
+    const auto snapshot = std::atomic_load_explicit(&published, std::memory_order_acquire);
     if (!snapshot)
         return {};
     auto view = snapshot->view;
@@ -557,7 +557,7 @@ void Processor::getStateInformation(juce::MemoryBlock& destination)
         if (pending >= 0)
             state.getChildWithProperty("id", macroIds[i]).setProperty("value", pending / 127.0f, nullptr);
     }
-    const auto snapshot = published.load(std::memory_order_acquire);
+    const auto snapshot = std::atomic_load_explicit(&published, std::memory_order_acquire);
     if (snapshot)
     {
         state.setProperty("audio", juce::var(snapshot->encoded), nullptr);

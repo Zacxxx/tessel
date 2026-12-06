@@ -114,7 +114,7 @@ private:
     std::unordered_map<std::string_view, std::atomic<float>*> cachedValues;
     std::array<std::atomic<float>*, 16> stepParameters{};
     std::mutex sampleMutex;
-    std::atomic<std::shared_ptr<const Asset>> published;
+    std::shared_ptr<const Asset> published;
     std::shared_ptr<Asset> asset;
     bool sampleChanged = false;
     Engine engine;
