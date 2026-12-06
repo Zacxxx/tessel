@@ -2,12 +2,6 @@
 
 Instrument arp et glitch en VST3 et en application autonome. Les deux formats partagent la même interface et le même moteur C++/JUCE.
 
-## Version web
-
-[Jouer à Tessel dans le navigateur](https://www.zachari.xyz/play/tessel/). L’alpha web réutilise le moteur C++ dans un AudioWorklet WebAssembly. Elle propose les sept voix, le séquenceur, les préréglages intégrés, le clavier QWERTY ou AZERTY et le jeu tactile. Les fichiers audio sont décodés sur l’appareil avec les formats du navigateur. Les échantillons sont limités à 32 secondes et les paramètres de la session restent en mémoire jusqu’au rechargement.
-
-Pour compiler le site, activer le [SDK Emscripten 4.0.23](https://emscripten.org/docs/getting_started/downloads.html), puis exécuter `make web-test` avec Node.js et un compilateur C++20. Servir le répertoire `work/web-dist` via HTTPS ou localhost. Les sources web et le pont C++ sont dans `src/web`.
-
 ## Jouer
 
 - **Play** lance une phrase de démonstration. Dans le piano roll de FL Studio ou depuis un clavier MIDI, joue un accord pour alimenter l’arpégiateur. Coupe **ARP** pour jouer directement en polyphonie.

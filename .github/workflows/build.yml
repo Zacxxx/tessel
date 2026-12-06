@@ -2,24 +2,6 @@ name: Build Tessel
 on: [push, pull_request, workflow_dispatch]
 
 jobs:
-    web:
-        runs-on: ubuntu-24.04
-        steps:
-            - uses: actions/checkout@v4
-            - name: Install Emscripten
-              run: |
-                  git clone --quiet --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-                  "$RUNNER_TEMP/emsdk/emsdk" install 4.0.23
-                  "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.23 --embedded
-            - name: Build and verify WebAssembly
-              run: |
-                  source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-                  make web-test
-            - uses: actions/upload-artifact@v4
-              with:
-                  name: Tessel-Web
-                  path: work/web-dist/
-                  if-no-files-found: error
     build:
         strategy:
             fail-fast: false
