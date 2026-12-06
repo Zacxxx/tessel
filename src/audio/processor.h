@@ -1,0 +1,119 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "engine.h"
+#include <mutex>
+#include <string_view>
+#include <unordered_map>
+
+namespace tessel
+{
+class Processor final : public juce::AudioProcessor, private juce::Timer
+{
+    struct Asset;
+
+public:
+    using State = juce::AudioProcessorValueTreeState;
+    static constexpr int waveformSize = 512;
+    static constexpr std::array<const char*, 8> macroIds{
+        "body", "mind", "soul", "karma", "color", "glitch", "ether", "blur"
+    };
+
+    struct SampleView
+    {
+        juce::String name;
+        std::array<float, waveformSize> peaks{};
+        Slices slices;
+        int length = 0;
+        double seconds = 0;
+    };
+
+    Processor();
+    ~Processor() override;
+    const juce::String getName() const override { return "Tessel"; }
+    void prepareToPlay(double, int) override;
+    void releaseResources() override {}
+    void reset() override { engine.reset(); }
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    bool isBusesLayoutSupported(const BusesLayout&) const override;
+    bool hasEditor() const override { return true; }
+    juce::AudioProcessorEditor* createEditor() override;
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 7.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+    void getStateInformation(juce::MemoryBlock&) override;
+    void setStateInformation(const void*, int) override;
+    bool restoreState(const void*, int);
+
+    struct SampleImport
+    {
+        juce::Result status;
+        std::shared_ptr<Asset> sample;
+    };
+    static constexpr int maxFileSize = 192 * 1024 * 1024;
+    static constexpr int maxStateSize = maxFileSize + 1024 * 1024;
+    static SampleImport readSampleFile(const juce::File&);
+    juce::Result acceptSample(SampleImport);
+    juce::Result loadSample(const juce::File&);
+    juce::Result loadDemoSample();
+    SampleView sampleView();
+    float value(const char*) const;
+    void setValue(const juce::String&, float);
+    void learnMacro(int index) { learning.store(index, std::memory_order_relaxed); }
+    int learningMacro() const { return learning.load(std::memory_order_relaxed); }
+    int macroController(int index) const { return bindings[static_cast<size_t>(index)].load(std::memory_order_relaxed); }
+    void clearMacroController(int index);
+    static juce::String stepId(int i) { return "step" + juce::String(i + 1); }
+
+    State parameters;
+    juce::MidiKeyboardState keyboard;
+    std::atomic<bool> preview{false}, panicPending{false};
+    std::atomic<unsigned> midiActivity{0};
+    std::atomic<int> audition{-1};
+    std::atomic<int> activeStep{-1}, activeSlice{-1}, patternSteps{16};
+    static constexpr std::array<int, 10> cycleLengths{16, 3, 5, 6, 7, 8, 9, 12, 15, 0};
+    std::atomic<float> peak{0};
+
+private:
+    struct Asset
+    {
+        Sample audio;
+        SampleView view;
+        std::array<Slices, 4> maps;
+        juce::MemoryBlock encoded;
+    };
+
+    static State::ParameterLayout layout();
+    static std::shared_ptr<Asset> decode(juce::MemoryBlock, juce::String);
+    void replaceSample(std::shared_ptr<Asset>);
+    int selectedMap() const;
+    Settings settings() const;
+    void receiveController(const juce::MidiMessage&, Settings&);
+    void timerCallback() override;
+    static constexpr std::array<float Settings::*, 8> macroFields{
+        &Settings::body, &Settings::mind, &Settings::soul, &Settings::karma,
+        &Settings::color, &Settings::glitch, &Settings::ether, &Settings::blur
+    };
+    std::array<std::atomic<int>, 8> bindings, pendingValues;
+    std::array<juce::RangedAudioParameter*, 8> macroParameters{};
+    std::atomic<int> learning{-1};
+
+    std::unordered_map<std::string_view, std::atomic<float>*> cachedValues;
+    std::array<std::atomic<float>*, 16> stepParameters{};
+    std::mutex sampleMutex;
+    std::atomic<std::shared_ptr<const Asset>> published;
+    std::shared_ptr<Asset> asset;
+    bool sampleChanged = false;
+    Engine engine;
+    double deviceRate = 48000, expectedPpq = 0.0, previousDivision = 0.0, previousBar = 0.0;
+    int previousCycle = 16;
+    bool hostPlaying = false;
+    int lastAudition = -1;
+};
+}

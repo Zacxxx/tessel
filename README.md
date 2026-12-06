@@ -1,0 +1,70 @@
+# Tessel
+
+Instrument arp et glitch en VST3 et en application autonome. Les deux formats partagent la même interface et le même moteur C++/JUCE.
+
+## Jouer
+
+- **Play** lance une phrase de démonstration. Dans le piano roll de FL Studio ou depuis un clavier MIDI, joue un accord pour alimenter l’arpégiateur. Coupe **ARP** pour jouer directement en polyphonie.
+- Les cases activent les pas du motif. Choisis une longueur de 3 à 16 pas ou **Host bar** pour suivre la mesure du DAW dans la limite de 16 pas. **Rate**, **Direction**, **Span**, **Swing** et **Gate** règlent le phrasé. **Host sync** suit le tempo et la position du DAW pendant sa lecture. **Tempo** règle l’horloge interne. Le bouton **Play** utilise l’horloge interne.
+- **DUNE** superpose deux oscillateurs analogiques virtuels, **WIRE** utilise la modulation de fréquence, **REED** produit un pincement à harmoniques amorties, **CUT** joue les tranches du sample. **HALO** utilise la synthèse additive, **PRISM** mêle modulation en anneau et en phase, et **MIST** ajoute un souffle modulé à une voix tonale.
+- Glisse un WAV, AIFF, FLAC ou OGG sur l’instrument, ou charge **Demo loop**. Trois sensibilités de détection par transitoires et une grille de 16 tranches sont disponibles. Clique une tranche pour l’écouter. En mode CUT, les notes MIDI à partir de la note 60 parcourent les tranches, avec répétition sur la plage du clavier. **Tune** change la vitesse de lecture.
+- Le VST3 enregistre les paramètres, le motif et les octets du sample dans l’état du projet. En autonome, le menu **Options** permet de sauvegarder et charger l’état. Les imports sont analysés en arrière-plan. Les limites sont de 192 Mio par fichier et de 16 777 216 trames décodées, soit environ 6 min 20 s à 44,1 kHz.
+
+## Jeu, tonalité et rythmes
+
+- **Classic** joue l’arpège de base. Dans CUT, les notes sélectionnent les tranches à leur vitesse d’origine. **Tune** accorde chaque déclenchement à la note jouée, relativement à **Sample Root**. Avec l’arpège actif, les tranches avancent au fil du motif.
+- **Chroma** parcourt les demi-tons à partir de la note tenue la plus basse. Dans CUT, ces notes transposent les tranches. Avec **Perfect Note**, les notes générées sont ramenées à la gamme choisie.
+- **Chords** transforme les notes en triades, accords de septième, sus4 ou quintes. Choisis le renversement avec **Invert**. Désactive **ARP** pour jouer les accords directement, ou active-le pour les déclencher sur les pas.
+- **Perfect Note** applique une tonique et une gamme, y compris aux accords et au jeu direct. **Tune** et **Fine** dans le panneau Voice règlent la transposition globale en demi-tons et en cents.
+- **Rate** propose des divisions droites, pointées, en triolets, cinq ou sept impulsions par temps. **Direction** comprend l’ordre de jeu, les parcours de l’extérieur vers l’intérieur et l’inverse, ainsi qu’une marche aléatoire.
+- **Filter Shape** sélectionne passe-bas, passe-haut, passe-bande, coupe-bande ou bypass. **Cutoff** et **Resonance** règlent le filtre des synthés et du sampler.
+- Tourne **Glitch** au-delà de 100 % pour ajouter **Burn**, jusqu’à 150 %. Les pixels s’animent et une distorsion à repliement est mélangée au signal. Burn possède son propre paramètre d’automation, ce qui préserve les automations Glitch existantes.
+
+## Jouer en direct
+
+- Dans la version autonome, ouvre **Audio / MIDI**, choisis ta sortie et coche ton contrôleur dans la liste des entrées MIDI. Le voyant **MIDI** réagit aux notes reçues. Dans un DAW, le routage MIDI se règle dans l’hôte.
+- **Keys** transforme le clavier d’ordinateur en piano tant que Tessel a le focus. Choisis **QWERTY** ou **AZERTY**, change d’octave avec **– / +**, et tiens **Maj** pour jouer avec une vélocité forte. Les notes suivies par le clavier d’ordinateur sont relâchées si Tessel perd le focus.
+- La pédale de sustain (CC 64), la molette de modulation (CC 1) et le pitch bend (±2 demi-tons) sont pris en charge. **Latch** maintient l’accord de l’arpégiateur jusqu’à l’accord suivant. **Panic** coupe aussi les retards et l’audition. En autonome, **F12** déclenche Panic.
+- Pour affecter une commande physique, clique droit sur l’une des huit grandes molettes, sélectionne **Learn MIDI CC**, puis bouge la commande. L’affectation conserve le canal MIDI. Le clic droit permet aussi de supprimer l’affectation.
+- **Presets** propose des sons de départ et permet d’ouvrir ou d’enregistrer un fichier `.tessel`. Le fichier contient le motif, les paramètres, les affectations MIDI et le sample. **Tap** règle le tempo interne à partir de tes clics.
+
+## Les huit molettes
+
+| Molette | Action |
+| --- | --- |
+| Body | Ajoute une sous-octave aux synthés et augmente la densité de saturation. |
+| Mind | Fait dévier l’arpège de son ordre et enrichit la modulation de WIRE. |
+| Soul | Élargit la stéréo, prolonge la relâche et ajoute un vibrato aux synthés. |
+| Karma | Fait varier les accents, laisse des silences et inverse parfois des tranches. |
+| Color | Ouvre le filtre, augmente la saturation et enrichit la FM. |
+| Glitch | Dégrade la résolution et la fréquence apparente, hache les pas et peut inverser les tranches. |
+| Ether | Dose le délai stéréo croisé calé au tempo et sa réinjection. |
+| Blur | Adoucit les attaques et le haut du spectre, puis mélange des échos courts diffus. |
+
+Les commandes classiques Attack, Decay, Sustain, Release, Cutoff, Resonance, Tune, Fine et Level sont dans **Voice**.
+
+## Installation des binaires
+
+- **Linux x86-64**. Extraire l’archive et lancer `./Standalone/Tessel` depuis son dossier. Pour un hôte VST3 Linux, copier le dossier entier `VST3/Tessel.vst3` sous `~/.vst3/`.
+- **Windows x64**. L’application générée est `Tessel.exe`. Copier le bundle VST3 entier dans `C:\Program Files\Common Files\VST3`.
+- **macOS**. L’application générée est `Tessel.app`. Copier le bundle VST3 dans `~/Library/Audio/Plug-Ins/VST3/` ou `/Library/Audio/Plug-Ins/VST3/`. La compilation locale ou la CI produit des binaires de développement. Une distribution macOS nécessite son propre processus de signature et de notarisation.
+
+Dans FL Studio sur Windows ou macOS, ouvrir **Options → Manage plugins**, lancer **Find installed plugins**, puis charger Tessel comme instrument. Le VST3 Linux est destiné aux hôtes Linux compatibles.
+
+## Compilation
+
+Prérequis communs. CMake 3.22 minimum, connexion pour récupérer JUCE 8.0.12, compilateur C++20. Sous Linux, les dépendances APT sont listées dans le workflow. Sous macOS, installer les outils Xcode. Sous Windows, utiliser Visual Studio 2022 avec les outils de bureau C++.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel 4
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Sous Windows, ajouter `-A x64` à la commande de configuration avec le générateur Visual Studio. Sur macOS, ajouter `"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"` pour une compilation universelle. Les binaires sont dans `build/Tessel_artefacts/Release/`. Le workflow GitHub Actions fourni compile, teste et archive les deux formats sur les trois systèmes.
+
+JUCE est disponible sous double licence AGPLv3 ou commerciale. Consulter les conditions du framework avant redistribution. [Licence de JUCE 8.0.12](https://github.com/juce-framework/JUCE/blob/8.0.12/LICENSE.md)
+
+## License
+
+Tessel is licensed under GNU AGPL version 3. See [LICENSE](LICENSE). The release includes the JUCE license notice and this repository provides the corresponding Tessel source for the Linux build.
