@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#e9e7dc">
+    <meta name="description" content="Play the Tessel synth, arpeggiator and sample slicer in your browser.">
+    <title>Tessel Web — Synth, arpeggiator and sampler</title>
+    <link rel="canonical" href="https://www.zachari.xyz/play/tessel/">
+    <link rel="icon" href="tessel.png">
+    <link rel="stylesheet" href="instrument.css">
+    <script type="module" src="instrument.mjs"></script>
+</head>
+<body>
+    <header class="site-bar">
+        <a href="/work/tessel/">← Tessel project</a>
+        <a href="https://github.com/Zacxxx/tessel">Source ↗</a>
+    </header>
+    <main class="instrument">
+        <header class="instrument-head">
+            <div class="identity">
+                <img src="tessel.png" width="56" height="56" alt="">
+                <div><h1>Tessel<span>.</span></h1><p>Synth, arpeggiator &amp; sampler</p></div>
+            </div>
+            <div class="transport">
+                <button type="button" class="play-demo" id="play" aria-pressed="false"><span id="play-glyph" aria-hidden="true">▶</span> <span id="play-label">Play demo</span></button>
+                <button type="button" class="panic" id="panic">Panic</button>
+                <p class="audio-status" id="audio-status" role="status">Audio starts when you play</p>
+            </div>
+        </header>
+
+        <div class="instrument-body">
+            <section class="panel voice" aria-labelledby="voice-title">
+                <div class="panel-head"><h2 id="voice-title">Voice</h2><label class="inline-field">Preset <select id="preset"></select></label></div>
+                <div id="voices" class="voices" role="group" aria-label="Voice engine"></div>
+            </section>
+
+            <div class="workbench">
+                <section class="panel sequencer" aria-labelledby="sequence-title">
+                    <div class="panel-head"><h2 id="sequence-title">Sequencer</h2>
+                        <div class="switches">
+                            <button type="button" data-switch="arp" aria-pressed="true">Arp</button>
+                            <button type="button" data-switch="latch" aria-pressed="false">Latch</button>
+                        </div>
+                    </div>
+                    <div id="steps" class="steps" role="group" aria-label="Pattern steps"></div>
+                    <div class="sequence-fields">
+                        <label>Tempo <input data-value="tempo" type="number" min="40" max="260" step="1" inputmode="numeric"> <span class="unit">BPM</span></label>
+                        <label>Length <select data-value="steps"></select></label>
+                        <label>Rate <select data-value="division"><option value="1">1/4</option><option value=".5">1/8</option><option value=".25">1/16</option><option value="0.16666666666666666">1/16T</option><option value=".125">1/32</option></select></label>
+                        <label>Direction <select data-value="order"><option value="0">Up</option><option value="1">Down</option><option value="2">Pendulum</option><option value="3">Random</option><option value="4">As played</option><option value="5">Outside in</option><option value="6">Inside out</option><option value="7">Walk</option></select></label>
+                    </div>
+                    <div class="groove">
+                        <label>Swing <output id="swing-value"></output><input data-value="swing" type="range" min="0" max="1" step=".01"></label>
+                        <label>Gate <output id="gate-value"></output><input data-value="gate" type="range" min=".08" max=".98" step=".01"></label>
+                    </div>
+                </section>
+
+                <section class="panel sampler" aria-labelledby="sampler-title">
+                    <div class="panel-head"><h2 id="sampler-title">Sampler</h2><label class="inline-field"><span class="sr">Slice map</span><select id="slice-map"><option value="0">Transients</option><option value="1">16 equal slices</option></select></label></div>
+                    <div class="waveform" id="drop-zone">
+                        <canvas id="sample-view" role="img" aria-label="Sample waveform"></canvas>
+                    </div>
+                    <div class="sample-line"><span id="sample-name">Pocket Relay</span><output id="sample-count"></output></div>
+                    <div id="slice-pads" class="slice-pads" role="group" aria-label="Audition sample slices"></div>
+                    <div class="sample-actions">
+                        <button type="button" class="file-button" id="open-sample">Load sample</button>
+                        <input type="file" id="sample-file" accept="audio/*,.wav,.aif,.aiff,.flac,.ogg,.mp3,.m4a" hidden>
+                        <button type="button" id="demo-sample">Use demo loop</button>
+                    </div>
+                    <p class="sr" id="sample-status" role="status"></p>
+                </section>
+            </div>
+
+            <section class="panel shaping" aria-labelledby="shape-title">
+                <div class="panel-head">
+                    <h2 id="shape-title">Sound</h2>
+                    <label class="volume">Level <input data-value="level" type="range" min="0" max="1" step=".01"><output id="level-value"></output></label>
+                    <meter id="meter" min="0" max="1" value="0" aria-label="Output level"></meter>
+                </div>
+                <div id="macros" class="macros"></div>
+                <details>
+                    <summary>Voice &amp; tuning</summary>
+                    <div id="extra" class="extra"></div>
+                </details>
+            </section>
+
+            <section class="panel performance" aria-labelledby="keys-title">
+                <div class="panel-head">
+                    <h2 id="keys-title">Keys<span class="octave-readout" id="octave-label"></span></h2>
+                    <div class="keyboard-tools">
+                        <button type="button" id="octave-down" aria-label="Shift keyboard down an octave">−</button>
+                        <button type="button" id="octave-up" aria-label="Shift keyboard up an octave">+</button>
+                        <label><span class="sr">Keyboard layout</span><select id="key-layout"><option value="qwerty">QWERTY</option><option value="azerty">AZERTY</option></select></label>
+                    </div>
+                </div>
+                <div id="keyboard" class="keyboard" role="group" aria-label="Playable piano keys"></div>
+            </section>
+        </div>
+    </main>
+    <footer class="site-bar"><span>Tessel Web · Alpha</span><a href="/work/tessel/">Desktop downloads ↗</a></footer>
+    <noscript><p class="no-script">Enable JavaScript to play Tessel Web.</p></noscript>
+</body>
+</html>
