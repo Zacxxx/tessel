@@ -33,6 +33,13 @@ Processor::Processor()
 
 Processor::~Processor() { stopTimer(); }
 
+void Processor::enqueueUpdate(std::function<void()> job)
+{
+    if (!updateJobs)
+        updateJobs = std::make_unique<juce::ThreadPool>(1);
+    updateJobs->addJob(std::move(job));
+}
+
 void Processor::clearMacroController(int index)
 {
     bindings[static_cast<size_t>(index)].store(-1, std::memory_order_relaxed);

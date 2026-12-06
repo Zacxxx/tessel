@@ -6,6 +6,10 @@
 int main(int argc, char** argv)
 {
     using namespace tessel::updates;
+#if JUCE_LINUX
+    if (argc == 3 && juce::String(argv[1]) == "--restart-fixture")
+        return relaunchAfterExit(juce::File(argv[2])) ? 0 : 13;
+#endif
     if (argc == 2 && juce::String(argv[1]) == "--github")
     {
         Release release;
@@ -90,6 +94,51 @@ int main(int argc, char** argv)
     }
     if (!oldPluginFound || !oldAppFound)
         return 11;
+    const auto count = backups.getNumberOfChildFiles(juce::File::findFilesAndDirectories);
+    if (installLinux(pack, release, plugin, false).failed()
+        || installLinux(pack, release, app, true).failed()
+        || backups.getNumberOfChildFiles(juce::File::findFilesAndDirectories) != count)
+        return 14;
+
+    if (download(release, pack).failed())
+        return 19;
+    const auto superseded = root.getChildFile("superseded.zip");
+    {
+        juce::ZipFile::Builder zip;
+        zip.addEntry(new juce::MemoryInputStream("superseded app", 14, false), 0,
+                     "Standalone/Tessel", juce::Time());
+        juce::FileOutputStream stream(superseded);
+        if (!zip.writeToStream(stream, nullptr))
+            return 20;
+    }
+    auto older = release;
+    older.version = "0.4.2";
+    older.bytes = superseded.getSize();
+    older.hash = juce::SHA256(superseded).toHexString();
+    if (installLinux(superseded, older, app, true).failed() || app.loadFileAsString() != "new app")
+        return 21;
+
+    const auto preference = root.getChildFile("config/disabled");
+    if (!automaticEnabled(preference) || setAutomaticEnabled(preference, false).failed()
+        || automaticEnabled(preference) || setAutomaticEnabled(preference, true).failed()
+        || !automaticEnabled(preference))
+        return 15;
+
+    const auto restartFixture = root.getChildFile("launch with spaces.sh");
+    if (!restartFixture.replaceWithText("#!/bin/sh\nprintf restarted > \"$0.marker\"\n", false, false, "\n")
+        || !restartFixture.setExecutePermission(true))
+        return 16;
+    juce::ChildProcess appProcess;
+    const auto self = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    if (!appProcess.start(juce::StringArray{self.getFullPathName(), "--restart-fixture",
+                                           restartFixture.getFullPathName()})
+        || !appProcess.waitForProcessToFinish(3000) || appProcess.getExitCode() != 0)
+        return 17;
+    const auto marker = restartFixture.getSiblingFile(restartFixture.getFileName() + ".marker");
+    for (int attempt = 0; attempt < 30 && !marker.existsAsFile(); ++attempt)
+        juce::Thread::sleep(100);
+    if (marker.loadFileAsString() != "restarted")
+        return 18;
 #endif
     return 0;
 }

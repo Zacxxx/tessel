@@ -50,7 +50,8 @@ private:
     void showSamples();
     void checkUpdates(bool manual);
     void showUpdateMenu();
-    void downloadUpdate(bool install);
+    void downloadUpdate(bool install, bool automatic = false);
+    void restartStandaloneAfterUpdate();
     juce::File updateTarget() const;
     void importSample(const juce::File&);
     void bindBurnKnob(juce::Slider&);
@@ -92,9 +93,10 @@ private:
     std::vector<std::unique_ptr<ButtonAttachment>> buttonBindings;
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<juce::ParameterAttachment> glitchBinding, burnBinding;
-    juce::ThreadPool imports{1}, releaseJobs{1};
+    juce::ThreadPool imports{1};
     updates::Release release;
     bool releaseBusy = false, releaseInstalled = false;
+    double nextReleaseCheck = juce::Time::getMillisecondCounterHiRes() + 3500.0;
     Processor::SampleView sample;
     juce::String feedback, presetName{"Session"};
     std::array<int, 16> computerNotes{};

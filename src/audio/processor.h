@@ -65,6 +65,7 @@ public:
     SampleView sampleView();
     float value(const char*) const;
     void setValue(const juce::String&, float);
+    void enqueueUpdate(std::function<void()>);
     void learnMacro(int index) { learning.store(index, std::memory_order_relaxed); }
     int learningMacro() const { return learning.load(std::memory_order_relaxed); }
     int macroController(int index) const { return bindings[static_cast<size_t>(index)].load(std::memory_order_relaxed); }
@@ -115,5 +116,6 @@ private:
     int previousCycle = 16;
     bool hostPlaying = false;
     int lastAudition = -1;
+    std::unique_ptr<juce::ThreadPool> updateJobs;
 };
 }

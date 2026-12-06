@@ -221,11 +221,6 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     addAndMakeVisible(update);
     update.setTooltip("Check for new Tessel releases on GitHub");
     update.onClick = [this] { showUpdateMenu(); };
-    juce::Timer::callAfterDelay(3500, [editor = juce::Component::SafePointer<Editor>(this)]
-    {
-        if (editor)
-            editor->checkUpdates(false);
-    });
 
     keyboard.setOctaveForMiddleC(4);
     keyboard.setAvailableRange(48, 84);
@@ -573,6 +568,12 @@ void Editor::handleLoad(juce::Result result)
 
 void Editor::timerCallback()
 {
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    if (now >= nextReleaseCheck && !releaseBusy && !releaseInstalled)
+    {
+        nextReleaseCheck = now + 60.0 * 60.0 * 1000.0;
+        checkUpdates(false);
+    }
     sample = processor.sampleView();
     releaseComputerKeys(!hasKeyboardFocus(true));
     const auto activity = processor.midiActivity.load(std::memory_order_relaxed);

@@ -73,8 +73,9 @@ Tessel is licensed under GNU AGPL version 3. See [LICENSE](LICENSE). The release
 
 ## Mises à jour et banque locale
 
-- **Updates** vérifie la dernière release stable sur GitHub en arrière-plan à l’ouverture. Une version disponible apparaît dans le bouton. Depuis le menu, tu peux aussi lancer une vérification manuelle et voir les notes de version.
-- Sous Linux x86-64, une installation utilisateur existante dans `~/.vst3/Tessel.vst3` ou `~/.local/bin/tessel` peut télécharger, vérifier et remplacer le format utilisé. Tessel garde une copie dans le dossier caché `.tessel-backups` à côté de l’installation. Sauvegarde le projet et redémarre le DAW après une mise à jour du VST3. Redémarre Tessel après une mise à jour de l’application.
+- **Updates** vérifie les releases stables à l’ouverture, puis environ une fois par heure quand l’éditeur reste ouvert. Le menu permet aussi de vérifier immédiatement ou d’ouvrir les notes de version GitHub.
+- Sous Linux x86-64, **Automatic updates** est activé pour les installations utilisateur dans `~/.vst3/Tessel.vst3` et `~/.local/bin/tessel`. L’option peut être décochée dans le menu. Le format ouvert télécharge, vérifie et installe sa mise à jour en arrière-plan. Tessel garde une copie dans le dossier caché `.tessel-backups` à côté de l’installation.
+- En autonome, **Restart Tessel** sauvegarde la session et relance l’application. Avec l’installation automatique désactivée, **Install and relaunch Tessel** fait les deux en un clic. Le VST3 installé prend effet au prochain lancement du DAW.
 - Sur Windows, macOS et pour les installations portables, **Download verified package** vérifie le SHA-256 publié par GitHub et récupère le ZIP correspondant. Ferme l’hôte avant de remplacer les binaires. Une release ancienne ou sans ZIP vérifiable reste accessible depuis la page GitHub.
 - Le menu **Samples** affiche le loop de démonstration et la banque privée si `samples/ooohahh.wav` est à côté du dossier `Standalone` dans le pack, ou si le fichier Linux est installé dans `~/.local/share/Tessel/samples/`.
 - La CI prépare les ZIP sur chaque plateforme. Pour une release, créer le tag `vX.Y.Z` sur un commit dont la version CMake correspond. Le workflow prépare un brouillon GitHub avec les trois ZIP. La notification devient active une fois ce brouillon publié comme release stable.
