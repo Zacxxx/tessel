@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../audio/processor.h"
+#include "../update/releases.h"
 
 namespace tessel
 {
@@ -46,6 +47,11 @@ private:
     void timerCallback() override;
     void drawWave(juce::Graphics&);
     void openSample();
+    void showSamples();
+    void checkUpdates(bool manual);
+    void showUpdateMenu();
+    void downloadUpdate(bool install);
+    juce::File updateTarget() const;
     void importSample(const juce::File&);
     void bindBurnKnob(juce::Slider&);
     void drawBurn(juce::Graphics&, float) const;
@@ -76,8 +82,8 @@ private:
     std::array<juce::Slider, 9> synth;
     juce::Slider bpm, swing, gate;
     juce::ComboBox mode, order, division, octave, slice, playMode, cycle, key, scaleSelector, chord, inversion, sampleRoot, filter;
-    juce::TextButton perfect{"Perfect Note"};
-    juce::TextButton play{"Play"}, arp{"ARP"}, sync{"Host sync"}, open{"Import audio"}, demo{"Demo loop"};
+    juce::TextButton perfect{"Perfect Note"}, update{"Updates"};
+    juce::TextButton play{"Play"}, arp{"ARP"}, sync{"Host sync"}, open{"Import audio"}, demo{"Samples"};
     juce::TextButton latch{"Latch"}, presets{"Presets"}, devices{"Audio / MIDI"}, fullscreen{"Fullscreen"}, panic{"Panic"},
         typing{"Keys"}, layout{"QWERTY"}, lower{"-"}, higher{"+"}, tap{"Tap"};
     std::array<juce::TextButton, 16> steps;
@@ -86,7 +92,9 @@ private:
     std::vector<std::unique_ptr<ButtonAttachment>> buttonBindings;
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<juce::ParameterAttachment> glitchBinding, burnBinding;
-    juce::ThreadPool imports{1};
+    juce::ThreadPool imports{1}, releaseJobs{1};
+    updates::Release release;
+    bool releaseBusy = false, releaseInstalled = false;
     Processor::SampleView sample;
     juce::String feedback, presetName{"Session"};
     std::array<int, 16> computerNotes{};

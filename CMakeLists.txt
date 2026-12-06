@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Tessel VERSION 0.3.1 LANGUAGES C CXX)
+project(Tessel VERSION 0.4.0 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
@@ -16,19 +16,21 @@ juce_add_plugin(Tessel
     FORMATS VST3 Standalone
     PRODUCT_NAME "Tessel"
     ICON_BIG assets/tessel.png
+    NEEDS_CURL TRUE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     VST3_CATEGORIES Instrument Synth Sampler)
 juce_generate_juce_header(Tessel)
 juce_add_binary_data(TesselArt HEADER_NAME TesselArt.h NAMESPACE tessel_art SOURCES assets/tessel.png)
-target_sources(Tessel PRIVATE src/audio/processor.cpp src/ui/editor.cpp src/ui/editor_tools.cpp)
+target_sources(Tessel PRIVATE src/audio/processor.cpp src/ui/editor.cpp src/ui/editor_tools.cpp src/ui/editor_updates.cpp src/update/releases.cpp)
 target_compile_features(Tessel PUBLIC cxx_std_20)
 target_compile_definitions(Tessel PUBLIC
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=1 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Tessel PRIVATE
     TesselArt
     juce::juce_audio_utils
+    juce::juce_cryptography
     juce::juce_recommended_config_flags)
 
 include(CTest)
@@ -47,6 +49,13 @@ if(BUILD_TESTING)
     target_compile_features(tessel_music_checks PRIVATE cxx_std_20)
     target_include_directories(tessel_music_checks PRIVATE src)
     add_test(NAME music_checks COMMAND tessel_music_checks)
+
+    add_executable(tessel_release_checks tests/update/release_checks.cpp)
+    target_compile_features(tessel_release_checks PRIVATE cxx_std_20)
+    target_include_directories(tessel_release_checks PRIVATE
+        src "${JUCE_SOURCE_DIR}/modules" "${CMAKE_CURRENT_BINARY_DIR}/Tessel_artefacts/JuceLibraryCode")
+    target_link_libraries(tessel_release_checks PRIVATE Tessel)
+    add_test(NAME release_checks COMMAND tessel_release_checks)
 
     add_executable(tessel_state_checks tests/processor_checks.cpp)
     target_compile_features(tessel_state_checks PRIVATE cxx_std_20)

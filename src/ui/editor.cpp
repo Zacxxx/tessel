@@ -217,7 +217,15 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     play.setTooltip("Play a built-in phrase or arpeggiate your held keys");
     play.onClick = [this] { processor.preview.store(play.getToggleState(), std::memory_order_relaxed); };
     open.onClick = [this] { openSample(); };
-    demo.onClick = [this] { handleLoad(processor.loadDemoSample()); };
+    demo.onClick = [this] { showSamples(); };
+    addAndMakeVisible(update);
+    update.setTooltip("Check for new Tessel releases on GitHub");
+    update.onClick = [this] { showUpdateMenu(); };
+    juce::Timer::callAfterDelay(3500, [editor = juce::Component::SafePointer<Editor>(this)]
+    {
+        if (editor)
+            editor->checkUpdates(false);
+    });
 
     keyboard.setOctaveForMiddleC(4);
     keyboard.setAvailableRange(48, 84);
@@ -317,7 +325,8 @@ void Editor::resized()
     place(inversion, {730, 178, 73, 29});
     place(sampleRoot, {815, 178, 84, 29});
     place(filter, {912, 178, 134, 29});
-    place(presets, {320, 24, 108, 30});
+    place(presets, {296, 24, 92, 30});
+    place(update, {495, 24, 96, 30});
     place(devices, {598, 24, 122, 30});
     placeLower(typing, {34, 670, 68, 23});
     placeLower(layout, {109, 670, 79, 23});
@@ -364,7 +373,7 @@ void Editor::paint(juce::Graphics& g)
     text(g, "ARP / GLITCH INSTRUMENT", {86, 51, 265, 13}, 11, secondary);
     const int learning = processor.learningMacro();
     text(g, learning >= 0 ? "Move CC / " + juce::String(macroNames[static_cast<size_t>(learning)]) : presetName,
-         {438, 25, 151, 28}, 12, learning >= 0 ? clay : secondary);
+         {398, 25, 94, 28}, 12, learning >= 0 ? clay : secondary);
     text(g, "MIDI", {736, 27, 40, 18}, 11, ink);
     g.setColour(midiMeter > 0.1f ? moss : line);
     g.fillEllipse(774.0f, 33.0f, 7.0f, 7.0f);

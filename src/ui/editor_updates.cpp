@@ -1,0 +1,182 @@
+#include "editor.h"
+
+#if JUCE_LINUX
+#include <dlfcn.h>
+#endif
+
+namespace tessel
+{
+namespace
+{
+juce::File home() { return juce::File::getSpecialLocation(juce::File::userHomeDirectory); }
+
+juce::File samplePack()
+{
+    const auto portable = juce::File::getSpecialLocation(juce::File::currentApplicationFile)
+                              .getParentDirectory().getParentDirectory()
+                              .getChildFile("samples/ooohahh.wav");
+#if JUCE_LINUX
+    if (portable.existsAsFile())
+        return portable;
+    return home().getChildFile(".local/share/Tessel/samples/ooohahh.wav");
+#else
+    return portable;
+#endif
+}
+
+void message(juce::Component* parent, const juce::String& text)
+{
+    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Tessel Updates", text, "OK", parent);
+}
+}
+
+void Editor::showSamples()
+{
+    juce::PopupMenu menu;
+    menu.addItem(1, "Pocket Relay / Demo loop");
+    const auto packed = samplePack();
+    if (packed.existsAsFile())
+        menu.addItem(2, packed.getFileName());
+    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&demo),
+                       [editor = juce::Component::SafePointer<Editor>(this), packed](int selected)
+    {
+        if (!editor)
+            return;
+        if (selected == 1)
+            editor->handleLoad(editor->processor.loadDemoSample());
+        else if (selected == 2)
+            editor->importSample(packed);
+    });
+}
+
+void Editor::checkUpdates(bool manual)
+{
+    if (releaseBusy)
+        return;
+
+    releaseBusy = true;
+    if (manual)
+        update.setButtonText("Checking...");
+    releaseJobs.addJob([editor = juce::Component::SafePointer<Editor>(this), manual]
+    {
+        updates::Release available;
+        const auto result = updates::check(available, manual);
+        juce::MessageManager::callAsync([editor, available, result, manual]
+        {
+            if (!editor)
+                return;
+            editor->releaseBusy = false;
+            editor->release = available;
+            const bool found = available.version.isNotEmpty();
+            editor->update.setButtonText(found ? "Update " + available.version : "Updates");
+            editor->update.setToggleState(found, juce::dontSendNotification);
+            if (manual && !found)
+                message(editor, result.wasOk() ? "Tessel " JucePlugin_VersionString " is up to date."
+                                               : result.getErrorMessage());
+            else if (manual)
+                editor->showUpdateMenu();
+        });
+    });
+}
+
+juce::File Editor::updateTarget() const
+{
+#if JUCE_LINUX
+    const auto installed = standalone ? home().getChildFile(".local/bin/tessel")
+                                      : home().getChildFile(".vst3/Tessel.vst3");
+    if (standalone)
+    {
+        if (juce::File::getSpecialLocation(juce::File::currentExecutableFile) == installed && installed.existsAsFile())
+            return installed;
+    }
+    else
+    {
+        Dl_info module{};
+        if (dladdr(reinterpret_cast<const void*>(&updates::installLinux), &module) && module.dli_fname
+            && juce::File(juce::String::fromUTF8(module.dli_fname)) ==
+                   installed.getChildFile("Contents/x86_64-linux/Tessel.so"))
+            return installed;
+    }
+#endif
+    return {};
+}
+
+void Editor::showUpdateMenu()
+{
+    if (releaseBusy)
+        return;
+    if (releaseInstalled)
+    {
+        message(this, standalone ? "Fully quit and reopen Tessel to load the update."
+                                 : "Save your project and restart your DAW to load the update.");
+        return;
+    }
+
+    juce::PopupMenu menu;
+    menu.addItem("Installed version " JucePlugin_VersionString, false, false, {});
+    menu.addItem(1, "Check for updates");
+    menu.addItem(2, "View GitHub Releases");
+    if (release.asset.isNotEmpty())
+    {
+        menu.addSeparator();
+        if (updateTarget() != juce::File{})
+            menu.addItem(3, "Install " + release.version + " and restart later");
+        menu.addItem(4, "Download verified package");
+    }
+    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&update),
+                       [editor = juce::Component::SafePointer<Editor>(this)](int selected)
+    {
+        if (!editor)
+            return;
+        if (selected == 1)
+            editor->checkUpdates(true);
+        else if (selected == 2)
+            juce::URL(editor->release.page.isNotEmpty() ? editor->release.page : updates::releasePage).launchInDefaultBrowser();
+        else if (selected == 3 || selected == 4)
+            editor->downloadUpdate(selected == 3);
+    });
+}
+
+void Editor::downloadUpdate(bool install)
+{
+    const auto target = install ? updateTarget() : juce::File{};
+    if (releaseBusy || release.asset.isEmpty() || (install && target == juce::File{}))
+        return;
+
+    const auto available = release;
+    const auto destination = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+                                 .getChildFile("Tessel Updates").getChildFile(available.asset);
+    releaseBusy = true;
+    update.setButtonText("Downloading");
+    releaseJobs.addJob([editor = juce::Component::SafePointer<Editor>(this), available, destination, target,
+                        install, standaloneMode = standalone]
+    {
+        auto result = updates::download(available, destination);
+        if (result.wasOk() && install)
+            result = updates::installLinux(destination, available, target, standaloneMode);
+        juce::MessageManager::callAsync([editor, result, install, destination, available, standaloneMode]
+        {
+            if (editor)
+            {
+                editor->releaseBusy = false;
+                editor->releaseInstalled = result.wasOk() && install;
+                editor->update.setButtonText(editor->releaseInstalled ? "Restart"
+                                                                     : "Update " + available.version);
+            }
+            if (result.failed())
+            {
+                if (editor)
+                    message(editor, result.getErrorMessage());
+            }
+            else if (install)
+            {
+                if (editor)
+                    message(editor, standaloneMode ? "Update installed. Fully quit and reopen Tessel."
+                                                    : "Update installed. Save your project and restart your DAW.");
+            }
+            else
+                destination.revealToUser();
+        });
+    });
+}
+}

@@ -70,3 +70,15 @@ JUCE est disponible sous double licence AGPLv3 ou commerciale. Consulter les con
 ## License
 
 Tessel is licensed under GNU AGPL version 3. See [LICENSE](LICENSE). The release includes the JUCE license notice and this repository provides the corresponding Tessel source for the Linux build.
+
+## Mises à jour et banque locale
+
+- **Updates** vérifie la dernière release stable sur GitHub en arrière-plan à l’ouverture. Une version disponible apparaît dans le bouton. Depuis le menu, tu peux aussi lancer une vérification manuelle et voir les notes de version.
+- Sous Linux x86-64, une installation utilisateur existante dans `~/.vst3/Tessel.vst3` ou `~/.local/bin/tessel` peut télécharger, vérifier et remplacer le format utilisé. Tessel garde une copie dans le dossier caché `.tessel-backups` à côté de l’installation. Sauvegarde le projet et redémarre le DAW après une mise à jour du VST3. Redémarre Tessel après une mise à jour de l’application.
+- Sur Windows, macOS et pour les installations portables, **Download verified package** vérifie le SHA-256 publié par GitHub et récupère le ZIP correspondant. Ferme l’hôte avant de remplacer les binaires. Une release ancienne ou sans ZIP vérifiable reste accessible depuis la page GitHub.
+- Le menu **Samples** affiche le loop de démonstration et la banque privée si `samples/ooohahh.wav` est à côté du dossier `Standalone` dans le pack, ou si le fichier Linux est installé dans `~/.local/share/Tessel/samples/`.
+- La CI prépare les ZIP sur chaque plateforme. Pour une release, créer le tag `vX.Y.Z` sur un commit dont la version CMake correspond. Le workflow prépare un brouillon GitHub avec les trois ZIP. La notification devient active une fois ce brouillon publié comme release stable.
+
+## Version suivante
+
+Découpage manuel avec ajout, déplacement et suppression de marqueurs. Réglage audio du crossfade entre tranches et réglage distinct pour le blur de transition, avec rappel des marqueurs dans les presets.
