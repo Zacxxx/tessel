@@ -20,11 +20,13 @@ juce::File samplePack()
 {
     const auto portable = juce::File::getSpecialLocation(juce::File::currentApplicationFile)
                               .getParentDirectory().getParentDirectory()
-                              .getChildFile("samples/ooohahh.wav");
+                              .getChildFile("samples/tesselate-me.wav");
 #if JUCE_LINUX
     if (portable.existsAsFile())
         return portable;
-    return home().getChildFile(".local/share/Tessel/samples/ooohahh.wav");
+    const auto installed = home().getChildFile(".local/share/Tessel/samples/tesselate-me.wav");
+    return installed.existsAsFile() ? installed
+        : home().getChildFile(".local/share/Tessel/samples/ooohahh.wav");
 #else
     return portable;
 #endif
@@ -42,7 +44,7 @@ void Editor::showSamples()
     menu.addItem(1, "Pocket Relay / Demo loop");
     const auto packed = samplePack();
     if (packed.existsAsFile())
-        menu.addItem(2, packed.getFileName());
+        menu.addItem(2, "tesselate-me.wav");
     menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&demo),
                        [editor = juce::Component::SafePointer<Editor>(this), packed](int selected)
     {
@@ -62,7 +64,7 @@ void Editor::checkUpdates(bool manual)
 
     releaseBusy = true;
     if (manual)
-        update.setButtonText("Checking...");
+        update.setButtonText("Checking");
     processor.enqueueUpdate([editor = juce::Component::SafePointer<Editor>(this), manual]
     {
         updates::Release available;
@@ -74,7 +76,7 @@ void Editor::checkUpdates(bool manual)
             editor->releaseBusy = false;
             editor->release = available;
             const bool found = available.version.isNotEmpty();
-            editor->update.setButtonText(found ? "Update " + available.version : "Updates");
+            editor->update.setButtonText(found ? "Config  •" : "Config");
             editor->update.setToggleState(found, juce::dontSendNotification);
             if (manual && !found)
                 message(editor, result.wasOk() ? "Tessel " JucePlugin_VersionString " is up to date."
@@ -111,6 +113,41 @@ juce::File Editor::updateTarget() const
     return {};
 }
 
+void Editor::showConfigMenu()
+{
+    juce::PopupMenu menu;
+    menu.addItem(1, releaseInstalled ? (standalone ? "Restart Tessel" : "Update installed")
+                                     : release.version.isNotEmpty() ? "Updates / " + release.version : "Updates");
+    if (standalone)
+        menu.addItem(2, "Audio / MIDI");
+    juce::PopupMenu keys;
+    keys.addItem(3, "Computer keys", true, typing.getToggleState());
+    keys.addItem(4, "AZERTY layout", true, layout.getToggleState());
+    keys.addItem(5, "Octave down");
+    keys.addItem(6, "Octave up");
+    menu.addSubMenu("Keyboard", keys);
+    menu.addSeparator();
+    menu.addItem(7, "www.zachari.xyz");
+    menu.setLookAndFeel(&skin);
+    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&update),
+        [editor = juce::Component::SafePointer<Editor>(this)](int id)
+    {
+        if (!editor)
+            return;
+        switch (id)
+        {
+            case 1: editor->showUpdateMenu(); break;
+            case 2: editor->showDeviceSettings(); break;
+            case 3: editor->typing.triggerClick(); break;
+            case 4: editor->layout.triggerClick(); break;
+            case 5: editor->changeKeyboardOctave(-1); break;
+            case 6: editor->changeKeyboardOctave(1); break;
+            case 7: juce::URL("https://www.zachari.xyz").launchInDefaultBrowser(); break;
+            default: break;
+        }
+    });
+}
+
 void Editor::showUpdateMenu()
 {
     if (releaseBusy)
@@ -137,6 +174,7 @@ void Editor::showUpdateMenu()
             menu.addItem(3, "Install " + release.version + (standalone ? " and relaunch Tessel" : " now"));
         menu.addItem(4, "Download verified package");
     }
+    menu.setLookAndFeel(&skin);
     menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&update),
                        [editor = juce::Component::SafePointer<Editor>(this)](int selected)
     {
@@ -186,8 +224,7 @@ void Editor::downloadUpdate(bool install, bool automatic)
                 return;
             editor->releaseBusy = false;
             editor->releaseInstalled = result.wasOk() && install;
-            editor->update.setButtonText(editor->releaseInstalled ? (standaloneMode ? "Restart Tessel" : "Updated")
-                                                                 : "Update " + available.version);
+            editor->update.setButtonText(editor->releaseInstalled ? "Config  •" : "Config");
             if (result.failed())
             {
                 editor->update.setTooltip(result.getErrorMessage());

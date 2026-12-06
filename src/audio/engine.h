@@ -1,6 +1,7 @@
 #pragma once
 
 #include "music.h"
+#include "macro_controls.h"
 
 #include <algorithm>
 #include <array>
@@ -111,6 +112,9 @@ struct Settings
     int playMode = classic, filter = lowPass, sampleRoot = 60, key = 0, scale = 0;
     int chord = 0, inversion = 0;
     bool perfect = false;
+    float velocityResponse = 1.0f;
+    std::array<std::array<float, 3>, 8> details = defaultMacroControls;
+    std::array<float, 8> over{};
     bool arp = true, preview = false, clock = false, latch = false;
     double bpm = 120, division = 0.25;
     float swing = 0.08f, gate = 0.68f;
@@ -140,6 +144,7 @@ public:
         voices = {};
         velocities = {};
         keysDown = {};
+        pinned = {};
         keyOrder = {};
         pressCount = 0;
         walk = 0;
@@ -150,7 +155,7 @@ public:
         lastCutoff = -1;
         counter = 0;
         currentStep = lastNote = lastSlice = -1;
-        burnAmount = burnLeft = burnRight = 0.0f;
+        burnAmount = burnLeft = burnRight = bassLeft = bassRight = 0.0f;
         wasArp = wasPreview = wasLatched = false;
         holdCounter = 0;
         heldLeft = heldRight = diffuseLeft = diffuseRight = 0.0f;
@@ -174,6 +179,14 @@ public:
     int step() const { return currentStep; }
     int playedNote() const { return lastNote; }
     int playedSlice() const { return lastSlice; }
+    void pin(int note, bool held) { pinned[static_cast<size_t>(note)] = held; }
+    bool isHeld(int note) const { return pinned[static_cast<size_t>(note)] || velocities[static_cast<size_t>(note)] > 0.0f; }
+    void collectVoicing(std::array<bool, 128>& notes) const
+    {
+        for (const auto& voice : voices)
+            if (voice.note >= 0 && voice.stage != released)
+                notes[static_cast<size_t>(voice.note)] = true;
+    }
 
     void noteOn(int note, float velocity, const Settings& settings, const Sample* sample,
                 const Slices* slices)
@@ -280,8 +293,8 @@ public:
         }
 
         float left = 0, right = 0;
-        const float cutoff = std::clamp(settings.cutoff * (0.72f + 1.15f * settings.color)
-                                           * (1.0f - 0.53f * settings.blur),
+        const float cutoff = std::clamp(settings.cutoff * (0.72f + settings.details[4][1] * settings.color)
+                                           * (1.0f - settings.details[7][1] * settings.blur),
                                        35.0f, static_cast<float>(rate * 0.39));
         if (cutoff != lastCutoff)
         {
@@ -305,20 +318,25 @@ public:
                      * (0.82f + 0.28f * voice.pan);
         }
 
+        bassLeft += (left - bassLeft) * static_cast<float>(std::min(1.0, 2.0 * std::numbers::pi * 160.0 / rate));
+        bassRight += (right - bassRight) * static_cast<float>(std::min(1.0, 2.0 * std::numbers::pi * 160.0 / rate));
         if (settings.glitch > 0.02f && (currentStep < 0 || stepGlitch))
         {
             if (--holdCounter <= 0)
             {
-                holdCounter = 1 + static_cast<int>(settings.glitch * settings.glitch * 32.0f);
+                holdCounter = 1 + static_cast<int>(settings.glitch * settings.glitch * settings.details[5][1]);
                 const auto levels = 512.0f - 498.0f * settings.glitch;
                 heldLeft = std::round(left * levels) / levels;
                 heldRight = std::round(right * levels) / levels;
             }
             const float repeat = currentStep >= 0 ? std::max(0.0f, settings.glitch - 0.27f) : 0.0f;
-            const double mod = std::fmod(std::max(0.0, phase), std::max(24.0, stepLength / 5.0));
+            const double mod = std::fmod(std::max(0.0, phase), std::max(24.0, stepLength / settings.details[5][2]));
             const float cut = mod < stepLength * repeat * 0.09 ? 0.16f : 1.0f;
             left = cut * std::lerp(left, heldLeft, settings.glitch * 0.88f);
             right = cut * std::lerp(right, heldRight, settings.glitch * 0.88f);
+            const float bassMix = settings.details[5][0] * settings.glitch;
+            left = std::lerp(left, left * .72f + bassLeft * .55f, bassMix);
+            right = std::lerp(right, right * .72f + bassRight * .55f, bassMix);
         }
 
         burnAmount += (settings.burn - burnAmount) * 0.0014f;
@@ -335,7 +353,7 @@ public:
             right = glowing(right, burnRight);
         }
 
-        const float drive = 1.0f + settings.color * 2.6f + settings.body * 0.8f;
+        const float drive = 1.0f + settings.color * settings.details[4][0] + settings.body * settings.details[0][1] + settings.over[4] * 1.1f;
         left = saturate(left * drive);
         right = saturate(right * drive);
 
@@ -351,20 +369,20 @@ public:
                                  static_cast<float>(delay - base));
             };
             const double beat = 60.0 / settings.bpm;
-            const float tapL = read(memoryRight, beat * 0.75);
-            const float tapR = read(memoryLeft, beat * 0.5);
+            const float tapL = read(memoryRight, beat * settings.details[6][0]);
+            const float tapR = read(memoryLeft, beat * settings.details[6][0] * (1.0f - settings.details[6][2]));
             delayLeft += (tapL - delayLeft) * 0.13f;
             delayRight += (tapR - delayRight) * 0.13f;
-            diffuseLeft += (read(memoryLeft, 0.031) + read(memoryRight, 0.079) - diffuseLeft)
+            diffuseLeft += (read(memoryLeft, 0.031 * settings.details[7][2]) + read(memoryRight, 0.079 * settings.details[7][2]) - diffuseLeft)
                            * 0.071f;
-            diffuseRight += (read(memoryRight, 0.043) + read(memoryLeft, 0.097) - diffuseRight)
+            diffuseRight += (read(memoryRight, 0.043 * settings.details[7][2]) + read(memoryLeft, 0.097 * settings.details[7][2]) - diffuseRight)
                             * 0.069f;
-            const float feedback = settings.ether * 0.56f;
+            const float feedback = std::min(.82f, settings.ether * settings.details[6][1] + settings.over[6] * .10f);
             memoryLeft[write] = left + delayLeft * feedback;
             memoryRight[write] = right + delayRight * feedback;
             write = (write + 1) % size;
-            left += delayLeft * settings.ether * 0.71f + diffuseLeft * settings.blur * 0.31f;
-            right += delayRight * settings.ether * 0.71f + diffuseRight * settings.blur * 0.31f;
+            left += delayLeft * (settings.ether * 0.71f + settings.over[6] * .15f) + diffuseLeft * (settings.blur * 0.31f + settings.over[7] * .18f);
+            right += delayRight * (settings.ether * 0.71f + settings.over[6] * .15f) + diffuseRight * (settings.blur * 0.31f + settings.over[7] * .18f);
         }
         outputLevel += (settings.level - outputLevel) * 0.008f;
         return {saturate(left) * outputLevel, saturate(right) * outputLevel};
@@ -437,7 +455,7 @@ private:
         std::array<int, 128> keys{};
         int count = 0;
         for (int note = 0; note < 128; ++note)
-            if (velocities[note] > 0.0f)
+            if (isHeld(note))
                 keys[count++] = note;
         const bool demo = count == 0 && settings.preview;
         if (demo)
@@ -468,7 +486,7 @@ private:
         lastNote = lastSlice = -1;
         stepGlitch = random() < settings.glitch * 0.94f;
         holdCounter = 0;
-        if (!settings.pattern[currentStep] || (currentStep != 0 && random() < settings.karma * 0.21f))
+        if (!settings.pattern[currentStep] || (currentStep != 0 && random() < settings.karma * settings.details[3][0] + settings.over[3] * .15f))
             return;
 
         if (settings.order == 4 && !demo && settings.playMode != chromatic)
@@ -479,15 +497,22 @@ private:
         if (settings.order == 7)
             walk = (range + walk % range + (random() < 0.5f ? -1 : 1)) % range;
         int index = arpIndex(settings.order, stepIndex, range, walk);
-        if (settings.order == 3 || random() < settings.mind * 0.48f)
+        if (settings.order == 3)
             index = static_cast<int>(random() * range);
+        else if (random() < settings.mind * settings.details[1][0] + settings.over[1] * .24f)
+        {
+            const int radius = static_cast<int>(settings.details[1][2]);
+            const int lower = std::max(0, index - radius);
+            const int upper = std::min(range - 1, index + radius);
+            index = lower + static_cast<int>(random() * (upper - lower + 1));
+        }
 
         const int key = chroma ? keys[0] : keys[index % count];
         int note = chroma ? key + index : key + index / count * 12;
         if (demo && settings.mode == samplerEngine && settings.playMode == classic)
             note = 60 + static_cast<int>(stepIndex % static_cast<uint64_t>(slices ? std::max(1, slices->count) : 1));
-        const float velocity = demo ? 0.83f : velocities[key];
-        play(note, key, velocity * (1.0f - settings.karma * random() * 0.45f),
+        const float velocity = demo || (pinned[key] && velocities[key] == 0.0f) ? 0.83f : velocities[key];
+        play(note, key, velocity * (1.0f - settings.karma * random() * settings.details[3][2]),
              settings, sample, slices, true, stepIndex);
     }
 
@@ -496,6 +521,7 @@ private:
     {
         note = perfectNote(note, settings.key, settings.scale, settings.perfect);
         lastNote = note;
+        velocity = std::lerp(1.0f, velocity, settings.velocityResponse);
         const int number = slices ? slices->count : 0;
         int slice = -1;
         if (number > 0 && settings.playMode != classic)
@@ -536,7 +562,7 @@ private:
         voice.arp = arpVoice;
         voice.audition = auditionVoice;
         voice.velocity = velocity;
-        voice.pan = (2.0f * random() - 1.0f) * (0.16f + 0.84f * settings.soul);
+        voice.pan = (2.0f * random() - 1.0f) * (0.16f + settings.details[2][0] * settings.soul + settings.over[2] * .24f);
         voice.frequency = 440.0 * std::exp2((note - 69) / 12.0);
         voice.noiseSeed = randomState ^ (static_cast<uint32_t>(note) + 1u);
         if (settings.mode == samplerEngine)
@@ -548,7 +574,7 @@ private:
             voice.first = slices->points[slice];
             voice.last = slices->points[slice + 1];
             voice.direction = ((arpVoice && stepGlitch && random() < settings.glitch * 0.8f)
-                               || (!auditionVoice && random() < settings.karma * 0.12f)) ? -1 : 1;
+                               || (!auditionVoice && random() < settings.karma * settings.details[3][1])) ? -1 : 1;
             voice.position = voice.direction > 0 ? voice.first : voice.last - 1;
         }
     }
@@ -558,7 +584,7 @@ private:
         const float speed = static_cast<float>(1.0 / rate);
         if (voice.stage == attacking)
         {
-            voice.envelope += speed / std::max(0.001f, s.attack + s.blur * 0.022f);
+            voice.envelope += speed / std::max(0.001f, s.attack + s.blur * s.details[7][0] * .001f);
             if (voice.envelope >= 1.0f)
             {
                 voice.envelope = 1.0f;
@@ -584,7 +610,7 @@ private:
     std::pair<float, float> oscillator(Voice& voice, const Settings& s) const
     {
         const auto hz = std::min(rate * 0.36, voice.frequency * std::exp2((s.tune + s.fine * 0.01f + pitchBend) / 12.0)
-            * (1.0 + (0.004 * s.soul + 0.012 * modWheel) * std::sin(tau * voice.age * 4.7)));
+            * (1.0 + (0.01 * s.details[2][1] * s.soul + .004 * s.over[2] + 0.012 * modWheel) * std::sin(tau * voice.age * s.details[2][2])));
         const auto delta = hz / rate;
         const float sine = static_cast<float>(std::sin(tau * voice.phase));
         const float sub = static_cast<float>(std::sin(tau * voice.sub));
@@ -611,14 +637,14 @@ private:
         }
         else if (voice.mode == 1)
         {
-            const double fm = std::sin(tau * voice.second) * (0.25 + 2.35 * s.color + s.mind)
+            const double fm = std::sin(tau * voice.second) * (0.25 + s.details[4][2] * s.color + s.details[1][1] * s.mind)
                               * (0.5 + 0.5 * voice.envelope);
             left = static_cast<float>(std::sin(tau * voice.phase + fm));
             right = static_cast<float>(std::sin(tau * voice.phase + fm * (0.91 + s.soul * 0.19)));
         }
         else if (voice.mode == 2)
         {
-            const float strike = static_cast<float>(std::exp(-voice.age * (4.0 - 2.8 * s.body)));
+            const float strike = static_cast<float>(std::exp(-voice.age * (4.0 - s.details[0][2] * s.body)));
             const double impact = std::exp(-voice.age * 16.0);
             left = strike * (sine + static_cast<float>(std::sin(tau * voice.second)) * 0.51f);
             right = strike * (sine + static_cast<float>(std::sin(tau * voice.second + 0.4)) * 0.51f);
@@ -664,7 +690,7 @@ private:
         const std::array ratios{1.003 + s.soul * 0.009, 2.0, 2.013, 1.0, 1.002 + s.soul * 0.011, 1.498, 2.0};
         voice.second = wrap(voice.second + std::min(0.45, delta * ratios[voice.mode]));
         voice.age += 1.0 / rate;
-        return {left + sub * s.body * 0.53f, right + sub * s.body * 0.53f};
+        return {left + sub * (s.body * s.details[0][0] + s.over[0] * .26f), right + sub * (s.body * s.details[0][0] + s.over[0] * .26f)};
     }
 
     std::pair<float, float> readSample(Voice& v, const Settings& settings, const Sample* sample) const
@@ -687,7 +713,8 @@ private:
 
     std::array<Voice, 16> voices{};
     std::array<float, 128> velocities{};
-    std::array<bool, 128> keysDown{};
+    std::array<bool, 128> keysDown{}, pinned{};
+    float bassLeft = 0.0f, bassRight = 0.0f;
     std::array<uint64_t, 128> keyOrder{};
     std::vector<float> memoryLeft, memoryRight;
     size_t write = 0;

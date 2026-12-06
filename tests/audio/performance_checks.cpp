@@ -42,6 +42,21 @@ int main()
         return 1;
     }
 
+    engine.prepare(48000);
+    settings.latch = false;
+    engine.pin(72, true);
+    engine.tick(settings, nullptr, nullptr);
+    std::array<bool, 128> sounding{};
+    engine.collectVoicing(sounding);
+    if (!engine.isHeld(72) || !sounding[72] || engine.playedNote() != 72)
+        return 2;
+    engine.noteOff(72, settings);
+    if (!engine.isHeld(72))
+        return 3;
+    engine.pin(72, false);
+    if (engine.isHeld(72))
+        return 4;
+
     settings.latch = false;
     settings.arp = false;
     settings.ether = settings.blur = 0;

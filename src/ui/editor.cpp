@@ -14,8 +14,8 @@ constexpr auto& macroIds = Processor::macroIds;
 const std::array<const char*, 8> macroNames{"Body", "Mind", "Soul", "Karma", "Color", "Glitch", "Ether", "Blur"};
 const std::array<const char*, 8> captions{"Sub & weight", "Note wander", "Width & life", "Chance & change",
                                           "Tone & drive", "Crush & repeat", "Stereo echo", "Soften & diffuse"};
-const std::array<const char*, 9> synthIds{"attack", "decay", "sustain", "release", "cutoff", "resonance", "tune", "fine", "level"};
-const std::array<const char*, 9> synthNames{"Attack", "Decay", "Sustain", "Release", "Cutoff", "Resonance", "Tune", "Fine", "Level"};
+const std::array<const char*, 10> synthIds{"attack", "decay", "sustain", "release", "cutoff", "resonance", "tune", "fine", "velocity_response", "level"};
+const std::array<const char*, 10> synthNames{"Attack", "Decay", "Sustain", "Release", "Cutoff", "Resonance", "Tune", "Fine", "Velocity", "Level"};
 
 juce::Font mono(float size)
 {
@@ -53,6 +53,28 @@ void pixel(juce::Graphics& g, int index, int x, int y, int unit, juce::Colour co
                 g.fillRect(x + column * unit, y + row * unit, unit, unit);
 }
 
+juce::Colour pastel(int index)
+{
+    constexpr std::array<unsigned, 8> colors{0xffb7d2ba, 0xffc7bee0, 0xffc2d7e9, 0xffead1ac,
+                                               0xffdfbdb4, 0xffe6bed5, 0xffbadcda, 0xffd5d9b3};
+    return juce::Colour(colors[static_cast<size_t>(std::max(index, 0)) % colors.size()]);
+}
+
+void wordmark(juce::Graphics& g, int x, int y)
+{
+    constexpr std::array<std::array<unsigned char, 7>, 6> glyphs{{
+        {{31, 31, 4, 4, 4, 4, 4}}, {{31, 31, 16, 30, 16, 31, 31}},
+        {{15, 31, 16, 30, 1, 31, 30}}, {{15, 31, 16, 30, 1, 31, 30}},
+        {{31, 31, 16, 30, 16, 31, 31}}, {{16, 16, 16, 16, 16, 31, 31}}
+    }};
+    g.setColour(ink);
+    for (size_t letter = 0; letter < glyphs.size(); ++letter)
+        for (int row = 0; row < 7; ++row)
+            for (int column = 0; column < 5; ++column)
+                if (glyphs[letter][static_cast<size_t>(row)] & (16 >> column))
+                    g.fillRect(x + static_cast<int>(letter) * 24 + column * 4, y + row * 4, 4, 4);
+}
+
 juce::String knobText(const juce::String& id, double value)
 {
     if (id == "cutoff")
@@ -77,8 +99,8 @@ Editor::Skin::Skin()
     setColour(juce::ComboBox::arrowColourId, ink);
     setColour(juce::PopupMenu::backgroundColourId, panel);
     setColour(juce::PopupMenu::textColourId, ink);
-    setColour(juce::PopupMenu::highlightedBackgroundColourId, moss);
-    setColour(juce::PopupMenu::highlightedTextColourId, paper);
+    setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colours::transparentBlack);
+    setColour(juce::PopupMenu::highlightedTextColourId, ink);
     setColour(juce::TooltipWindow::backgroundColourId, ink);
     setColour(juce::TooltipWindow::textColourId, paper);
     setColour(juce::TooltipWindow::outlineColourId, ink);
@@ -90,6 +112,17 @@ juce::Font Editor::Skin::getComboBoxFont(juce::ComboBox&) { return mono(13); }
 void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&,
                                         bool hover, bool down)
 {
+    const int glyph = static_cast<int>(b.getProperties().getWithDefault("glyph", -1));
+    if (glyph >= 0)
+    {
+        if (hover || b.hasKeyboardFocus(false))
+        {
+            g.setColour(pastel(glyph).withAlpha(.72f));
+            g.fillRoundedRectangle(b.getLocalBounds().toFloat().reduced(1), 4);
+        }
+        pixel(g, glyph, b.getWidth() / 2 - 7, b.getHeight() / 2 - 7, 2, glyph < 4 ? moss : clay);
+        return;
+    }
     auto base = b.findColour(b.getToggleState() ? juce::TextButton::buttonOnColourId
                                                : juce::TextButton::buttonColourId);
     if (b.getProperties().getWithDefault("playing", false))
@@ -105,12 +138,59 @@ void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, cons
     g.fillRoundedRectangle(bounds, 4.0f);
     g.setColour(b.hasKeyboardFocus(false) ? clay : line);
     g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+    const auto icon = b.getProperties().getWithDefault("icon", "").toString();
+    if (icon.isEmpty())
+        return;
+    const auto center = b.getLocalBounds().getCentre().toFloat();
+    g.setColour(ink);
+    if (icon == "config")
+    {
+        const auto x = 14.0f;
+        g.drawEllipse(x - 4.5f, center.y - 4.5f, 9.0f, 9.0f, 1.5f);
+        g.fillEllipse(x - 1.2f, center.y - 1.2f, 2.4f, 2.4f);
+        for (int i = 0; i < 8; ++i)
+        {
+            const float dx = std::cos(i * 0.785398f);
+            const float dy = std::sin(i * 0.785398f);
+            g.drawLine(x + dx * 4, center.y + dy * 4, x + dx * 6.5f, center.y + dy * 6.5f, 1.5f);
+        }
+    }
+    else if (icon == "fullscreen")
+    {
+        for (const float x : {-1.0f, 1.0f})
+            for (const float y : {-1.0f, 1.0f})
+            {
+                g.drawLine(center.x + x * 2, center.y + y * 5, center.x + x * 6, center.y + y * 5, 1.4f);
+                g.drawLine(center.x + x * 6, center.y + y * 5, center.x + x * 6, center.y + y * 1, 1.4f);
+            }
+    }
+    else if (icon == "tap")
+    {
+        g.drawEllipse(center.x - 6, center.y - 6, 12, 12, 1.2f);
+        g.drawLine(center.x, center.y, center.x + 3, center.y - 3, 1.4f);
+        g.drawLine(center.x, center.y, center.x - 2, center.y, 1.4f);
+    }
+    else if (icon == "panic")
+        g.fillRoundedRectangle(center.x - 5, center.y - 5, 10, 10, 1);
+}
+
+void Editor::Skin::drawPopupMenuItemWithOptions(juce::Graphics& g, const juce::Rectangle<int>& area,
+                                                 bool hovered, const juce::PopupMenu::Item& item,
+                                                 const juce::PopupMenu::Options& options)
+{
+    if (!item.isSeparator && !item.isSectionHeader && item.itemID > 0)
+    {
+        g.setColour(pastel(item.itemID).withAlpha(hovered ? .62f : item.isTicked ? .45f : .19f));
+        g.fillRoundedRectangle(area.toFloat().reduced(3.0f, 1.0f), 3.0f);
+    }
+    juce::LookAndFeel_V4::drawPopupMenuItemWithOptions(g, area, hovered, item, options);
 }
 
 void Editor::Skin::drawComboBox(juce::Graphics& g, int width, int height, bool, int, int, int, int,
                                juce::ComboBox& box)
 {
-    card(g, {0, 0, width, height}, panel);
+    const auto selected = pastel(box.getSelectedItemIndex()).withAlpha(box.isEnabled() ? .42f : .16f);
+    card(g, {0, 0, width, height}, panel.overlaidWith(selected));
     const auto x = static_cast<float>(width - 14);
     const auto y = height * 0.48f;
     g.setColour(box.hasKeyboardFocus(false) ? clay : secondary);
@@ -157,7 +237,7 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     setOpaque(true);
     setSize(designWidth, designHeight);
     setResizable(true, true);
-    setResizeLimits(864, 600, 1512, 1050);
+    setResizeLimits(864, 573, 2160, 1432);
     getConstrainer()->setFixedAspectRatio(static_cast<double>(designWidth) / designHeight);
 
     bind(mode, "mode");
@@ -194,10 +274,13 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     {
         auto& knob = macros[i];
         knob.getProperties().set("effect", i >= 4);
-        if (i == 5)
-            bindBurnKnob(knob);
-        else
-            bind(knob, macroIds[i], juce::String(macroNames[i]) + " / " + captions[i], true);
+        bindExtendedKnob(i);
+        auto& details = macroButtons[i];
+        details.getProperties().set("glyph", static_cast<int>(i));
+        details.setTitle(juce::String(macroNames[i]) + " settings");
+        details.setTooltip(juce::String("Configure ") + macroNames[i]);
+        details.onClick = [this, i] { showMacroDetails(i); };
+        addAndMakeVisible(details);
         knob.setTooltip(knob.getTooltip() + " / Right-click for MIDI learn");
         knob.addMouseListener(this, false);
     }
@@ -219,8 +302,9 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     open.onClick = [this] { openSample(); };
     demo.onClick = [this] { showSamples(); };
     addAndMakeVisible(update);
-    update.setTooltip("Check for new Tessel releases on GitHub");
-    update.onClick = [this] { showUpdateMenu(); };
+    update.getProperties().set("icon", "config");
+    update.setTooltip("Configuration, devices and updates");
+    update.onClick = [this] { showConfigMenu(); };
 
     keyboard.setOctaveForMiddleC(4);
     keyboard.setAvailableRange(48, 84);
@@ -239,8 +323,14 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
 
 Editor::~Editor()
 {
+    macroPanel.reset();
+    macroPanelContent.reset();
     if (shortcutWindow != nullptr)
+    {
         shortcutWindow->removeKeyListener(this);
+        shortcutWindow->removeChildComponent(&windowFullscreen);
+    }
+    windowFullscreen.setLookAndFeel(nullptr);
     savePerformancePreferences();
     releaseComputerKeys(true);
     removeKeyListener(this);
@@ -280,11 +370,8 @@ void Editor::bind(juce::TextButton& button, const juce::String& id)
 
 juce::AffineTransform Editor::designTransform() const
 {
-    const auto scale = std::min(getWidth() / static_cast<float>(designWidth),
-                                getHeight() / static_cast<float>(designHeight));
-    return juce::AffineTransform::scale(scale).translated(
-        (getWidth() - designWidth * scale) * 0.5f,
-        (getHeight() - designHeight * scale) * 0.5f);
+    return juce::AffineTransform::scale(getWidth() / static_cast<float>(designWidth),
+                                        getHeight() / static_cast<float>(designHeight));
 }
 
 void Editor::resized()
@@ -320,16 +407,12 @@ void Editor::resized()
     place(inversion, {730, 178, 73, 29});
     place(sampleRoot, {815, 178, 84, 29});
     place(filter, {912, 178, 134, 29});
-    place(presets, {296, 24, 92, 30});
-    place(update, {495, 24, 96, 30});
-    place(devices, {598, 24, 122, 30});
-    placeLower(typing, {34, 670, 68, 23});
-    placeLower(layout, {109, 670, 79, 23});
-    placeLower(lower, {206, 670, 28, 23});
-    placeLower(higher, {266, 670, 28, 23});
-    placeLower(fullscreen, {785, 670, 99, 23});
-    placeLower(tap, {891, 670, 65, 23});
-    placeLower(panic, {965, 670, 81, 23});
+    place(update, {233, 23, 121, 30});
+    place(presets, {367, 23, 103, 30});
+    place(tap, {944, 43, 35, 25});
+    place(panic, {985, 43, 35, 25});
+    place(headerFullscreen, {1032, 20, 32, 29});
+    positionFullscreenButton();
     for (int i = 0; i < 16; ++i)
         place(steps[static_cast<size_t>(i)], {34 + i * 62 + (i / 4) * 5, 221, 57, 30});
 
@@ -337,9 +420,10 @@ void Editor::resized()
     {
         const int center = (i < 4 ? 88 : 606) + (i % 4) * 128;
         placeLower(macros[static_cast<size_t>(i)], {center - 41, 273, 82, 60});
+        placeLower(macroButtons[static_cast<size_t>(i)], {center - 13, 253, 26, 22});
     }
     for (size_t i = 0; i < synth.size(); ++i)
-        placeLower(synth[i], {35 + static_cast<int>(i) * 63, 585, 60, 37});
+        placeLower(synth[i], {35 + static_cast<int>(i) * 57, 585, 54, 37});
     placeLower(slice, {675, 401, 134, 27});
     placeLower(demo, {818, 401, 102, 27});
     placeLower(open, {929, 401, 117, 27});
@@ -361,25 +445,30 @@ void Editor::paint(juce::Graphics& g)
         for (int x = 4; x < 1080; x += 12)
             g.fillRect(x, y, 1, 1);
 
-    g.drawImageWithin(appIcon, 17, 9, 57, 57, juce::RectanglePlacement::centred);
-    g.setColour(ink);
-    g.setFont(juce::Font(juce::FontOptions(36.0f, juce::Font::bold).withKerningFactor(0.15f)));
-    g.drawText("TESSEL", juce::Rectangle<int>{83, 12, 208, 43}, juce::Justification::centredLeft);
-    text(g, "ARP / GLITCH INSTRUMENT", {86, 51, 265, 13}, 11, secondary);
+    g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+    g.drawImageWithin(appIcon, 23, 11, 54, 54, juce::RectanglePlacement::centred);
+    wordmark(g, 84, 24);
     const int learning = processor.learningMacro();
     text(g, learning >= 0 ? "Move CC / " + juce::String(macroNames[static_cast<size_t>(learning)]) : presetName,
-         {398, 25, 94, 28}, 12, learning >= 0 ? clay : secondary);
-    text(g, "MIDI", {736, 27, 40, 18}, 11, ink);
+         {482, 24, 178, 28}, 12, learning >= 0 ? clay : secondary);
+    text(g, "MIDI", {722, 18, 40, 18}, 11, ink);
     g.setColour(midiMeter > 0.1f ? moss : line);
-    g.fillEllipse(774.0f, 33.0f, 7.0f, 7.0f);
-    text(g, "SIGNAL", {796, 27, 71, 18}, 12, ink);
+    g.fillEllipse(756.0f, 24.0f, 7.0f, 7.0f);
+    text(g, "SIGNAL", {780, 18, 71, 18}, 12, ink);
     for (int i = 0; i < 15; ++i)
     {
         g.setColour(meter > (i + 1) / 22.0f ? (i > 11 ? clay : moss) : line);
-        g.fillRect(865 + i * 11, 33, 8, 9);
+        g.fillRect(855 + i * 11, 24, 8, 9);
     }
 
-    card(g, {22, 84, 1036, 179}, panel);
+    const auto pointer = getMouseXYRelative().toFloat().transformedBy(designTransform().inverted()).toInt();
+    const auto section = [&](juce::Rectangle<int> box, int tint, int offset)
+    {
+        const auto color = pastel(tint);
+        const bool hovering = box.translated(0, offset).contains(pointer) && isMouseOver(true);
+        card(g, box, panel.interpolatedWith(color, hovering ? .34f : .08f));
+    };
+    section({22, 84, 1036, 179}, 2, 0);
     text(g, "ENGINE", {34, 93, 186, 17}, 11, secondary);
     text(g, "RATE", {234, 93, 76, 17}, 11, secondary);
     text(g, "DIRECTION", {317, 93, 102, 17}, 11, secondary);
@@ -405,8 +494,8 @@ void Editor::paint(juce::Graphics& g)
     g.drawHorizontalLine(214, 34, 1046);
 
     g.addTransform(juce::AffineTransform::translation(0.0f, lowerOffset));
-    card(g, {22, 231, 508, 155}, panel);
-    card(g, {540, 231, 518, 155}, panel);
+    section({22, 223, 508, 163}, 0, lowerOffset);
+    section({540, 223, 518, 163}, 4, lowerOffset);
     text(g, "GESTURE", {34, 239, 118, 18}, 12, moss);
     text(g, "TEXTURE", {552, 239, 118, 18}, 12, clay);
     for (int i = 0; i < 8; ++i)
@@ -414,7 +503,6 @@ void Editor::paint(juce::Graphics& g)
         const auto center = (i < 4 ? 88 : 606) + (i % 4) * 128;
         const auto amount = macros[static_cast<size_t>(i)].getValue();
         const bool burning = i == 5 && amount > 1.0;
-        pixel(g, i, center - 7, 258, 2, i < 4 ? moss : clay);
         if (burning)
             drawBurn(g, static_cast<float>((amount - 1.0) * 2.0));
         text(g, knobText(macroIds[static_cast<size_t>(i)], amount) + (burning ? " BURN" : ""),
@@ -423,7 +511,7 @@ void Editor::paint(juce::Graphics& g)
         text(g, captions[static_cast<size_t>(i)], {center - 60, 368, 120, 13}, 11, secondary, juce::Justification::centred);
     }
 
-    card(g, {22, 394, 1036, 147}, panel);
+    section({22, 394, 1036, 147}, 3, lowerOffset);
     text(g, "SAMPLE / SLICES", {34, 401, 145, 26}, 12, ink);
     const auto description = feedback.isNotEmpty() ? feedback
         : (sample.length == 0 ? juce::String{} : sample.name + "   " + juce::String(sample.seconds, 2) + " s   "
@@ -431,30 +519,20 @@ void Editor::paint(juce::Graphics& g)
     text(g, description, {180, 401, 484, 26}, 12, feedback.isEmpty() ? secondary : clay);
     drawWave(g);
 
-    card(g, {22, 549, 1036, 102}, panel);
+    section({22, 549, 1036, 102}, 6, lowerOffset);
     text(g, "VOICE", {34, 554, 90, 18}, 11, secondary);
     text(g, "KEYS / MIDI", {631, 554, 174, 18}, 11, secondary);
     for (size_t i = 0; i < synth.size(); ++i)
     {
-        const auto x = 35 + static_cast<int>(i) * 63;
-        text(g, synthNames[i], {x, 570, 60, 17}, 11, ink, juce::Justification::centred);
-        text(g, knobText(synthIds[i], synth[i].getValue()), {x, 622, 60, 15},
+        const auto x = 35 + static_cast<int>(i) * 57;
+        text(g, synthNames[i], {x, 570, 54, 17}, 11, ink, juce::Justification::centred);
+        text(g, knobText(synthIds[i], synth[i].getValue()), {x, 622, 54, 15},
              11, secondary, juce::Justification::centred);
     }
     g.setColour(line);
     g.drawVerticalLine(616, 559, 641);
 
-    g.setColour(header);
-    g.fillRect(0, 664, 1080, 36);
-    g.setColour(line);
-    g.drawHorizontalLine(664, 0, 1080);
-    text(g, "C" + juce::String(keyboardOctave), {234, 670, 32, 23}, 11, ink, juce::Justification::centred);
-    const auto hint = typing.getToggleState()
-        ? juce::String(layout.getToggleState() ? "Q S D F G H J K" : "A S D F G H J K") + "   Play notes"
-        : juce::String("Enable Keys to play on the computer keyboard");
-    text(g, hint, {313, 667, 415, 29}, 11, secondary);
-    if (!standalone)
-        text(g, "WAV / AIFF / FLAC / OGG", {729, 667, 150, 29}, 10, secondary, juce::Justification::centredRight);
+
 }
 
 void Editor::drawWave(juce::Graphics& g)
@@ -575,6 +653,8 @@ void Editor::timerCallback()
         checkUpdates(false);
     }
     sample = processor.sampleView();
+    keyboard.repaint();
+    positionFullscreenButton();
     releaseComputerKeys(!hasKeyboardFocus(true));
     const auto activity = processor.midiActivity.load(std::memory_order_relaxed);
     midiMeter = activity != lastMidiActivity ? 1.0f : midiMeter * 0.82f;

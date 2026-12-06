@@ -9,66 +9,68 @@ constexpr auto qwerty = "awsedftgyhujkolp";
 constexpr auto azerty = "qzsedftgyhujkolp";
 }
 
-void Editor::bindBurnKnob(juce::Slider& knob)
+void Editor::bindExtendedKnob(size_t index)
 {
+    auto& knob = macros[index];
+    auto& state = extended[index];
+    auto& base = *processor.parameters.getParameter(Processor::macroIds[index]);
+    auto& over = *processor.parameters.getParameter(index == 5 ? "burn" : juce::String(Processor::macroIds[index]) + "_over");
     knob.getProperties().set("macro", true);
     knob.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     knob.setRange(0.0, 1.5, 0.01);
     knob.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
     knob.setMouseDragSensitivity(190);
-    knob.setDoubleClickReturnValue(true, 0.12);
-    knob.setTitle("Glitch and Burn");
-    knob.setTooltip("Glitch / Move past 100% to add soft-folding Burn");
+    knob.setDoubleClickReturnValue(true, base.convertFrom0to1(base.getDefaultValue()));
+    knob.setTitle(base.getName(32));
+    knob.setTooltip(base.getName(32) + " / Go past 100% for extra intensity");
     knob.textFromValueFunction = [](double value) { return juce::String(juce::roundToInt(value * 100)) + "%"; };
     addAndMakeVisible(knob);
 
-    const auto update = [this, &knob]
+    const auto refresh = [&knob, &state]
     {
-        if (!updatingBurn)
-            knob.setValue(shownBurn > 0.0f ? 1.0 + shownBurn * 0.5 : shownGlitch, juce::dontSendNotification);
+        if (!state.writing)
+            knob.setValue(state.over > 0.0f ? 1.0 + state.over * 0.5 : state.value, juce::dontSendNotification);
     };
-    glitchBinding = std::make_unique<juce::ParameterAttachment>(
-        *processor.parameters.getParameter("glitch"), [this, update](float amount)
-        {
-            shownGlitch = amount;
-            update();
-        }, nullptr);
-    burnBinding = std::make_unique<juce::ParameterAttachment>(
-        *processor.parameters.getParameter("burn"), [this, update](float amount)
-        {
-            shownBurn = amount;
-            update();
-        }, nullptr);
-    glitchBinding->sendInitialUpdate();
-    burnBinding->sendInitialUpdate();
-    knob.onDragStart = [this]
+    state.main = std::make_unique<juce::ParameterAttachment>(base, [&state, refresh](float value)
     {
-        editingBurn = true;
-        glitchBinding->beginGesture();
-        burnBinding->beginGesture();
+        state.value = value;
+        refresh();
+    }, nullptr);
+    state.extension = std::make_unique<juce::ParameterAttachment>(over, [&state, refresh](float value)
+    {
+        state.over = value;
+        refresh();
+    }, nullptr);
+    state.main->sendInitialUpdate();
+    state.extension->sendInitialUpdate();
+    knob.onDragStart = [&state]
+    {
+        state.dragging = true;
+        state.main->beginGesture();
+        state.extension->beginGesture();
     };
-    knob.onValueChange = [this, &knob]
+    knob.onValueChange = [&knob, &state]
     {
-        juce::ScopedValueSetter<bool> updating(updatingBurn, true);
+        juce::ScopedValueSetter<bool> guard(state.writing, true);
         const float amount = static_cast<float>(knob.getValue());
-        const float glitch = std::min(amount, 1.0f);
-        const float burn = std::max(0.0f, amount - 1.0f) * 2.0f;
-        if (editingBurn)
+        const float main = std::min(amount, 1.0f);
+        const float extension = std::max(0.0f, amount - 1.0f) * 2.0f;
+        if (state.dragging)
         {
-            glitchBinding->setValueAsPartOfGesture(glitch);
-            burnBinding->setValueAsPartOfGesture(burn);
+            state.main->setValueAsPartOfGesture(main);
+            state.extension->setValueAsPartOfGesture(extension);
         }
         else
         {
-            glitchBinding->setValueAsCompleteGesture(glitch);
-            burnBinding->setValueAsCompleteGesture(burn);
+            state.main->setValueAsCompleteGesture(main);
+            state.extension->setValueAsCompleteGesture(extension);
         }
     };
-    knob.onDragEnd = [this]
+    knob.onDragEnd = [&state]
     {
-        editingBurn = false;
-        glitchBinding->endGesture();
-        burnBinding->endGesture();
+        state.dragging = false;
+        state.main->endGesture();
+        state.extension->endGesture();
     };
 }
 
@@ -115,6 +117,93 @@ void Editor::importSample(const juce::File& file)
     });
 }
 
+bool Editor::PerformanceKeyboard::mouseDownOnKey(int note, const juce::MouseEvent& event)
+{
+    if (!event.mods.isPopupMenu())
+        return true;
+    processor.togglePinnedNote(note);
+    repaint();
+    return false;
+}
+
+bool Editor::PerformanceKeyboard::mouseDraggedToKey(int, const juce::MouseEvent& event)
+{
+    return !event.mods.isPopupMenu();
+}
+
+void Editor::PerformanceKeyboard::mark(int note, juce::Graphics& g, juce::Rectangle<float> area)
+{
+    const auto index = static_cast<size_t>(note);
+    const bool pinned = processor.pinnedNotes[index].load(std::memory_order_relaxed)
+                        && processor.value("arp") > 0.5f;
+    const bool held = processor.heldNotes[index].load(std::memory_order_relaxed);
+    const bool sounding = processor.soundingNotes[index].load(std::memory_order_relaxed);
+    if (!pinned && !held && !sounding)
+        return;
+
+    g.setColour(sounding ? juce::Colour(0xffda785b).withAlpha(.62f) : juce::Colour(0xff98ae82).withAlpha(.55f));
+    g.fillRect(area.reduced(1.0f));
+    if (pinned)
+    {
+        g.setColour(juce::Colour(0xff3d6348));
+        g.fillRect(area.getCentreX() - 3.0f, area.getBottom() - 8.0f, 6.0f, 4.0f);
+    }
+}
+
+void Editor::PerformanceKeyboard::drawWhiteNote(int note, juce::Graphics& g, juce::Rectangle<float> area,
+                                                bool down, bool over, juce::Colour line, juce::Colour text)
+{
+    MidiKeyboardComponent::drawWhiteNote(note, g, area, down, over, line, text);
+    mark(note, g, area);
+}
+
+void Editor::PerformanceKeyboard::drawBlackNote(int note, juce::Graphics& g, juce::Rectangle<float> area,
+                                                bool down, bool over, juce::Colour color)
+{
+    MidiKeyboardComponent::drawBlackNote(note, g, area, down, over, color);
+    mark(note, g, area);
+}
+
+void Editor::showMacroDetails(size_t index)
+{
+    struct Panel final : juce::Component
+    {
+        Panel(Processor& processor, const juce::String& name, size_t index)
+        {
+            setSize(335, 170);
+            title.setText(name + " settings", juce::dontSendNotification);
+            title.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold)));
+            title.setBounds(14, 8, 303, 30);
+            addAndMakeVisible(title);
+            for (size_t i = 0; i < fields.size(); ++i)
+            {
+                const auto& control = macroControls[index][i];
+                const int y = 44 + static_cast<int>(i) * 38;
+                labels[i].setText(control.name, juce::dontSendNotification);
+                labels[i].setBounds(14, y, 132, 28);
+                addAndMakeVisible(labels[i]);
+                fields[i].setSliderStyle(juce::Slider::LinearHorizontal);
+                fields[i].setTextBoxStyle(juce::Slider::TextBoxRight, false, 57, 22);
+                fields[i].setBounds(147, y, 172, 28);
+                addAndMakeVisible(fields[i]);
+                bindings[i] = std::make_unique<SliderAttachment>(processor.parameters, control.id, fields[i]);
+            }
+        }
+        juce::Label title;
+        std::array<juce::Label, 3> labels;
+        std::array<juce::Slider, 3> fields;
+        std::array<std::unique_ptr<SliderAttachment>, 3> bindings;
+    };
+    const auto label = processor.parameters.getParameter(Processor::macroIds[index])->getName(30);
+    macroPanel.reset();
+    macroPanelContent = std::make_unique<Panel>(processor, label, index);
+    macroPanel = std::make_unique<juce::CallOutBox>(*macroPanelContent,
+        getLocalArea(&macroButtons[index], macroButtons[index].getLocalBounds()), this);
+    macroPanel->setVisible(true);
+    macroPanel->enterModalState(true);
+
+}
+
 void Editor::setupPerformanceControls()
 {
     const auto* holder = juce::StandalonePluginHolder::getInstance();
@@ -127,13 +216,13 @@ void Editor::setupPerformanceControls()
 
     bind(latch, "latch");
     latch.setTooltip("Hold the arp chord until the next chord or Panic");
-    for (auto* button : {&presets, &panic, &typing, &layout, &lower, &higher, &tap})
+    for (auto* button : {&presets, &panic, &tap})
         addAndMakeVisible(*button);
-    addChildComponent(devices);
-    devices.setVisible(standalone);
-    addChildComponent(fullscreen);
-    fullscreen.setVisible(standalone);
-
+    addChildComponent(headerFullscreen);
+    headerFullscreen.getProperties().set("icon", "fullscreen");
+    windowFullscreen.getProperties().set("icon", "fullscreen");
+    tap.getProperties().set("icon", "tap");
+    panic.getProperties().set("icon", "panic");
     typing.setClickingTogglesState(true);
     typing.setToggleState(preferences ? preferences->getBoolValue("typingKeys", true) : standalone,
                           juce::dontSendNotification);
@@ -164,10 +253,9 @@ void Editor::setupPerformanceControls()
     lower.onClick = [this] { changeKeyboardOctave(-1); };
     higher.onClick = [this] { changeKeyboardOctave(1); };
     presets.onClick = [this] { showPresetMenu(); };
-    devices.setTooltip("Select an output, buffer size, sample rate and MIDI input devices");
-    devices.onClick = [this] { showDeviceSettings(); };
-    fullscreen.setTooltip("Toggle fullscreen (F11)");
-    fullscreen.onClick = [this] { toggleFullscreen(); };
+    headerFullscreen.setTooltip("Exit fullscreen (Esc)");
+    windowFullscreen.setTooltip("Enter fullscreen (F11)");
+    headerFullscreen.onClick = windowFullscreen.onClick = [this] { toggleFullscreen(); };
     panic.setTooltip("Stop all voices, audition, arpeggiation and delay tails");
     panic.onClick = [this] { stopNotes(); };
     tap.setTooltip("Tap twice or more to set the internal tempo");
@@ -177,7 +265,7 @@ void Editor::setupPerformanceControls()
     {
         keyboardOctave = std::clamp(preferences->getIntValue("keyOctave", 4), 1, 7);
         keyboard.setAvailableRange(keyboardOctave * 12, keyboardOctave * 12 + 36);
-        const int width = std::clamp(preferences->getIntValue("editorWidth", 1080), 864, 1512);
+        const int width = std::clamp(preferences->getIntValue("editorWidth", 1080), 864, 2160);
         setSize(width, juce::roundToInt(width * static_cast<double>(designHeight) / designWidth));
     }
     if (standalone)
@@ -214,10 +302,35 @@ void Editor::parentHierarchyChanged()
         return;
 
     if (shortcutWindow != nullptr)
+    {
         shortcutWindow->removeKeyListener(this);
+        shortcutWindow->removeChildComponent(&windowFullscreen);
+    }
     shortcutWindow = window;
     if (shortcutWindow != nullptr)
+    {
         shortcutWindow->addKeyListener(this);
+        windowFullscreen.setLookAndFeel(&skin);
+        shortcutWindow->addAndMakeVisible(windowFullscreen);
+        windowFullscreen.toFront(false);
+    }
+}
+
+void Editor::positionFullscreenButton()
+{
+    auto* window = shortcutWindow.getComponent();
+    if (window == nullptr || !windowFullscreen.isVisible() || fullscreenRequested)
+        return;
+    auto* close = window->getCloseButton();
+    auto* minimise = window->getMinimiseButton();
+    if (close == nullptr || minimise == nullptr)
+        return;
+
+    const auto closeBounds = close->getBounds();
+    const auto gap = closeBounds.getWidth() + 3;
+    auto fullscreenBounds = closeBounds.translated(-gap, 0).reduced(3, 2);
+    windowFullscreen.setBounds(fullscreenBounds);
+    minimise->setBounds(closeBounds.translated(-2 * gap, 0));
 }
 
 bool Editor::toggleFullscreen()
@@ -242,9 +355,11 @@ bool Editor::toggleFullscreen()
         window->setTitleBarHeight(windowedTitleHeight);
         window->setFullScreen(false);
         getConstrainer()->setFixedAspectRatio(static_cast<double>(designWidth) / designHeight);
-        setResizeLimits(864, 600, 1512, 1050);
+        setResizeLimits(864, 573, 2160, 1432);
     }
-    fullscreen.setButtonText(fullscreenRequested ? "Exit fullscreen" : "Fullscreen");
+    headerFullscreen.setVisible(fullscreenRequested);
+    windowFullscreen.setVisible(!fullscreenRequested);
+    resized();
     grabKeyboardFocus();
     return true;
 }
@@ -312,6 +427,7 @@ void Editor::changeKeyboardOctave(int delta)
 
 void Editor::stopNotes()
 {
+    processor.clearPinnedNotes();
     releaseComputerKeys(true);
     processor.keyboard.allNotesOff(0);
     processor.preview.store(false, std::memory_order_relaxed);
@@ -337,30 +453,130 @@ void Editor::tapTempo()
     processor.setValue("bpm", static_cast<float>(std::clamp(60000.0 * used / total, 40.0, 260.0)));
 }
 
+namespace
+{
+juce::File presetFolder()
+{
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("Tessel/Presets");
+}
+
+constexpr std::array<const char*, 8> factoryNames{
+    "Init", "Low Orbit", "Glass Relay", "Folded Keys", "Broken Loop", "Afterglow", "Ember Circuit", "Night Bloom"
+};
+}
+
 void Editor::showPresetMenu()
 {
+    const auto folder = presetFolder();
     juce::PopupMenu menu;
-    menu.addItem(1, "Init");
-    menu.addItem(2, "Dune / Low Orbit");
-    menu.addItem(3, "Wire / Glass Relay");
-    menu.addItem(4, "Reed / Folded Keys");
-    menu.addItem(5, "Cut / Broken Loop");
-    menu.addItem(6, "Halo / Afterglow");
-    menu.addItem(7, "Prism / Ember Circuit");
-    menu.addItem(8, "Mist / Night Bloom");
+    juce::PopupMenu presetsMenu;
+    if (folder.createDirectory())
+    {
+        const auto seeded = folder.getChildFile(".factory-seeded-v1");
+        if (!seeded.exists())
+        {
+            bool complete = true;
+            for (size_t i = 0; i < factoryNames.size(); ++i)
+            {
+                const auto file = folder.getChildFile(juce::String(factoryNames[i]) + ".tessel");
+                if (file.exists())
+                    continue;
+                Processor preset;
+                applyFactoryPresetTo(preset, static_cast<int>(i + 1));
+                juce::MemoryBlock bytes;
+                preset.getStateInformation(bytes);
+                complete = file.replaceWithData(bytes.getData(), bytes.getSize()) && complete;
+            }
+            if (complete)
+                seeded.replaceWithText("1");
+        }
+    }
+    auto files = folder.findChildFiles(juce::File::findFiles, false, "*.tessel");
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b)
+    {
+        return a.getFileName().compareNatural(b.getFileName()) < 0;
+    });
+    for (int i = 0; i < files.size(); ++i)
+    {
+        const auto name = files[i].getFileNameWithoutExtension();
+        presetsMenu.addItem(200 + i, name, true, presetName == name);
+    }
+    if (!files.isEmpty())
+        menu.addSubMenu("Your Presets", presetsMenu);
+    else
+    {
+        menu.addSectionHeader("Your Presets");
+        for (size_t i = 0; i < factoryNames.size(); ++i)
+            menu.addItem(static_cast<int>(i + 1), factoryNames[i]);
+    }
     menu.addSeparator();
-    menu.addItem(101, "Open preset...");
-    menu.addItem(102, "Save preset as...");
+    menu.addItem(100, "Save to Your Presets...");
+    menu.addItem(101, "Open preset file...");
+    menu.addItem(102, "Export preset...");
+    menu.setLookAndFeel(&skin);
     menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&presets),
-                       [editor = juce::Component::SafePointer<Editor>(this)](int choice)
+                       [editor = juce::Component::SafePointer<Editor>(this), files](int choice)
     {
         if (!editor || choice == 0)
             return;
-        if (choice >= 101)
+        if (choice >= 200 && choice - 200 < files.size())
+            editor->loadPreset(files[choice - 200]);
+        else if (choice == 100)
+            editor->saveYourPreset();
+        else if (choice == 101 || choice == 102)
             editor->openPreset(choice == 102);
-        else
+        else if (choice >= 1 && choice <= static_cast<int>(factoryNames.size()))
             editor->applyFactoryPreset(choice);
     });
+}
+
+void Editor::loadPreset(const juce::File& file)
+{
+    juce::MemoryBlock bytes;
+    const bool loaded = file.getSize() > 0 && file.getSize() <= Processor::maxStateSize
+        && file.loadFileAsData(bytes) && processor.restoreState(bytes.getData(), static_cast<int>(bytes.getSize()));
+    if (loaded)
+    {
+        stopNotes();
+        presetName = file.getFileNameWithoutExtension();
+    }
+    handleLoad(loaded ? juce::Result::ok() : juce::Result::fail("Could not read this preset"));
+}
+
+void Editor::saveYourPreset()
+{
+    const auto folder = presetFolder();
+    if (!folder.createDirectory())
+    {
+        handleLoad(juce::Result::fail("Could not create Your Presets"));
+        return;
+    }
+    auto dialog = std::make_unique<juce::AlertWindow>("Save preset", "Choose a name for Your Presets",
+                                                  juce::MessageBoxIconType::NoIcon, this);
+    dialog->addTextEditor("name", presetName == "Session" ? "New preset" : presetName, "Name");
+    dialog->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    auto* window = dialog.release();
+    window->enterModalState(true, juce::ModalCallbackFunction::create(
+        [editor = juce::Component::SafePointer<Editor>(this), window, folder](int result)
+    {
+        if (!editor || result != 1)
+            return;
+        const auto name = juce::File::createLegalFileName(window->getTextEditorContents("name").trim());
+        if (name.isEmpty())
+            return;
+        const auto file = folder.getNonexistentChildFile(name, ".tessel", true);
+        juce::MemoryBlock state;
+        editor->processor.getStateInformation(state);
+        if (file.replaceWithData(state.getData(), state.getSize()))
+        {
+            editor->presetName = file.getFileNameWithoutExtension();
+            editor->handleLoad(juce::Result::ok());
+        }
+        else
+            editor->handleLoad(juce::Result::fail("Could not write this preset"));
+    }), true);
 }
 
 void Editor::showMidiLearn(int index, juce::Component& macro)
@@ -389,6 +605,13 @@ void Editor::showMidiLearn(int index, juce::Component& macro)
 void Editor::applyFactoryPreset(int choice)
 {
     stopNotes();
+    presetName = applyFactoryPresetTo(processor, choice);
+    repaint();
+}
+
+juce::String Editor::applyFactoryPresetTo(Processor& processor, int choice)
+{
+    juce::String presetName;
     processor.learnMacro(-1);
     for (auto* parameter : processor.getParameters())
     {
@@ -397,7 +620,7 @@ void Editor::applyFactoryPreset(int choice)
         parameter->endChangeGesture();
     }
     using Value = std::pair<const char*, float>;
-    const auto apply = [this](std::initializer_list<Value> values)
+    const auto apply = [&processor](std::initializer_list<Value> values)
     {
         for (const auto& [id, value] : values)
             processor.setValue(id, value);
@@ -422,7 +645,7 @@ void Editor::applyFactoryPreset(int choice)
         case 5:
             presetName = "Broken Loop";
             if (processor.sampleView().length == 0)
-                handleLoad(processor.loadDemoSample());
+                processor.loadDemoSample();
             apply({{"mode", 3}, {"glitch", .65f}, {"karma", .38f},
                    {"ether", .27f}, {"swing", .24f}, {"gate", .83f}, {"octave", 0}});
             break;
@@ -445,7 +668,7 @@ void Editor::applyFactoryPreset(int choice)
             presetName = "Init";
             break;
     }
-    repaint();
+    return presetName;
 }
 
 void Editor::openPreset(bool saving)

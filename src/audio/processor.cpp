@@ -27,11 +27,30 @@ Processor::Processor()
         bindings[i].store(-1, std::memory_order_relaxed);
         pendingValues[i].store(-1, std::memory_order_relaxed);
         macroParameters[i] = parameters.getParameter(macroIds[i]);
+        overParameters[i] = parameters.getRawParameterValue(i == 5 ? "burn" : juce::String(macroIds[i]) + "_over");
+        for (size_t j = 0; j < macroControls[i].size(); ++j)
+            detailParameters[i][j] = parameters.getRawParameterValue(macroControls[i][j].id);
     }
+    velocityParameter = parameters.getRawParameterValue("velocity_response");
     startTimerHz(60);
 }
 
 Processor::~Processor() { stopTimer(); }
+
+void Processor::togglePinnedNote(int note)
+{
+    if (note >= 0 && note < 128 && value("arp") > 0.5f)
+    {
+        auto& pinned = pinnedNotes[static_cast<size_t>(note)];
+        pinned.store(!pinned.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    }
+}
+
+void Processor::clearPinnedNotes()
+{
+    for (auto& note : pinnedNotes)
+        note.store(false, std::memory_order_relaxed);
+}
 
 void Processor::enqueueUpdate(std::function<void()> job)
 {
@@ -154,6 +173,19 @@ Processor::State::ParameterLayout Processor::layout()
     floating("burn", "Glitch burn", 0, 1, 0, 0.02f);
     floating("ether", "Ether", 0, 1, 0.21f, 0.01f);
     floating("blur", "Blur", 0, 1, 0.13f, 0.01f);
+    floating("velocity_response", "Velocity response", 0, 1, 1, .01f);
+    for (size_t i = 0; i < macroIds.size(); ++i)
+    {
+        if (i != 5)
+        {
+            const auto id = juce::String(macroIds[i]) + "_over";
+            const auto name = juce::String(macroIds[i]).substring(0, 1).toUpperCase()
+                              + juce::String(macroIds[i]).substring(1) + " extension";
+            floating(id.toRawUTF8(), name.toRawUTF8(), 0, 1, 0, .02f);
+        }
+        for (const auto& control : macroControls[i])
+            floating(control.id, control.name, control.minimum, control.maximum, control.initial, control.interval);
+    }
     for (int i = 0; i < 16; ++i)
         toggle(stepId(i), "Step " + juce::String(i + 1), i != 5 && i != 11 && i != 14);
     return result;
@@ -206,10 +238,14 @@ Settings Processor::settings() const
     s.tune = value("tune");
     s.fine = value("fine");
     s.level = value("level");
+    s.velocityResponse = velocityParameter->load(std::memory_order_relaxed);
     for (size_t i = 0; i < macroIds.size(); ++i)
     {
         const int pending = pendingValues[i].load(std::memory_order_acquire);
         s.*macroFields[i] = pending >= 0 ? pending / 127.0f : value(macroIds[i]);
+        s.over[i] = overParameters[i]->load(std::memory_order_relaxed);
+        for (size_t j = 0; j < macroControls[i].size(); ++j)
+            s.details[i][j] = detailParameters[i][j]->load(std::memory_order_relaxed);
     }
     for (int i = 0; i < 16; ++i)
         s.pattern[static_cast<size_t>(i)] = stepParameters[static_cast<size_t>(i)]->load(std::memory_order_relaxed) > 0.5f;
@@ -247,6 +283,9 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
         lastAudition = -1;
         hostPlaying = false;
     }
+
+    for (int note = 0; note < 128; ++note)
+        engine.pin(note, s.arp && pinnedNotes[static_cast<size_t>(note)].load(std::memory_order_relaxed));
 
     const bool followBar = s.steps == 0;
     if (followBar)
@@ -325,7 +364,10 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
             else if (message.isNoteOff())
                 engine.noteOff(message.getNoteNumber(), s);
             else if (message.isAllSoundOff())
+            {
+                clearPinnedNotes();
                 engine.panic();
+            }
             else if (message.isAllNotesOff())
                 engine.allNotesOff();
             else if (message.isSustainPedalOn() || message.isSustainPedalOff())
@@ -348,6 +390,13 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
         if (right)
             right[index] = frame.second;
         maximum = std::max({maximum, std::abs(frame.first), std::abs(frame.second)});
+    }
+    std::array<bool, 128> sounding{};
+    engine.collectVoicing(sounding);
+    for (int note = 0; note < 128; ++note)
+    {
+        heldNotes[static_cast<size_t>(note)].store(engine.isHeld(note), std::memory_order_relaxed);
+        soundingNotes[static_cast<size_t>(note)].store(sounding[static_cast<size_t>(note)], std::memory_order_relaxed);
     }
     activeStep.store(engine.step(), std::memory_order_relaxed);
     activeSlice.store(lastAudition >= 0 ? lastAudition : (s.mode == samplerEngine ? engine.playedSlice() : -1),
@@ -535,12 +584,12 @@ bool Processor::restoreState(const void* data, int length)
         if (!next)
             return false;
     }
-    for (const auto* id : {"latch", "playmode", "cycle", "key", "scale", "perfect",
-                           "chord", "inversion", "sample_root", "filter", "burn", "fine"})
+    for (auto* item : getParameters())
     {
+        const auto& parameter = *static_cast<const juce::RangedAudioParameter*>(item);
+        const auto& id = parameter.getParameterID();
         if (state.getChildWithProperty("id", id).isValid())
             continue;
-        auto& parameter = *parameters.getParameter(id);
         juce::ValueTree defaults("PARAM");
         defaults.setProperty("id", id, nullptr);
         defaults.setProperty("value", parameter.convertFrom0to1(parameter.getDefaultValue()), nullptr);
@@ -561,6 +610,7 @@ bool Processor::restoreState(const void* data, int length)
     }
     replaceSample(std::move(next));
     parameters.replaceState(state);
+    clearPinnedNotes();
     preview.store(false, std::memory_order_relaxed);
     audition.store(-1, std::memory_order_relaxed);
     panicPending.store(true, std::memory_order_relaxed);

@@ -32,11 +32,27 @@ private:
         juce::Font getTextButtonFont(juce::TextButton&, int) override;
         juce::Font getComboBoxFont(juce::ComboBox&) override;
         void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
+        void drawPopupMenuItemWithOptions(juce::Graphics&, const juce::Rectangle<int>&, bool,
+                                         const juce::PopupMenu::Item&, const juce::PopupMenu::Options&) override;
         void drawComboBox(juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override;
         void drawRotarySlider(juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
     };
 
-    static constexpr int designWidth = 1080, designHeight = 750, lowerOffset = 50;
+    class PerformanceKeyboard final : public juce::MidiKeyboardComponent
+    {
+    public:
+        explicit PerformanceKeyboard(Processor& p)
+            : juce::MidiKeyboardComponent(p.keyboard, horizontalKeyboard), processor(p) {}
+        bool mouseDownOnKey(int, const juce::MouseEvent&) override;
+        bool mouseDraggedToKey(int, const juce::MouseEvent&) override;
+        void drawWhiteNote(int, juce::Graphics&, juce::Rectangle<float>, bool, bool, juce::Colour, juce::Colour) override;
+        void drawBlackNote(int, juce::Graphics&, juce::Rectangle<float>, bool, bool, juce::Colour) override;
+    private:
+        void mark(int, juce::Graphics&, juce::Rectangle<float>);
+        Processor& processor;
+    };
+
+    static constexpr int designWidth = 1080, designHeight = 716, lowerOffset = 48;
     using SliderAttachment = Processor::State::SliderAttachment;
     using ComboAttachment = Processor::State::ComboBoxAttachment;
     using ButtonAttachment = Processor::State::ButtonAttachment;
@@ -54,17 +70,23 @@ private:
     void restartStandaloneAfterUpdate();
     juce::File updateTarget() const;
     void importSample(const juce::File&);
-    void bindBurnKnob(juce::Slider&);
+    void bindExtendedKnob(size_t);
+    void showMacroDetails(size_t);
+    void showConfigMenu();
     void drawBurn(juce::Graphics&, float) const;
     void handleLoad(juce::Result);
     void setupPerformanceControls();
     void savePerformancePreferences();
     void showDeviceSettings();
     bool toggleFullscreen();
+    void positionFullscreenButton();
     juce::AffineTransform designTransform() const;
     void showPresetMenu();
     void showMidiLearn(int, juce::Component&);
     void applyFactoryPreset(int);
+    static juce::String applyFactoryPresetTo(Processor&, int);
+    void loadPreset(const juce::File&);
+    void saveYourPreset();
     void openPreset(bool saving);
     void tapTempo();
     void changeKeyboardOctave(int);
@@ -77,22 +99,31 @@ private:
     Skin skin;
     juce::Image appIcon;
     juce::Component::SafePointer<juce::DocumentWindow> shortcutWindow;
+    std::unique_ptr<juce::Component> macroPanelContent;
+    std::unique_ptr<juce::CallOutBox> macroPanel;
     juce::TooltipWindow tips{this, 600};
-    juce::MidiKeyboardComponent keyboard{processor.keyboard, juce::MidiKeyboardComponent::horizontalKeyboard};
+    PerformanceKeyboard keyboard{processor};
     std::array<juce::Slider, 8> macros;
-    std::array<juce::Slider, 9> synth;
+    std::array<juce::Slider, 10> synth;
+    std::array<juce::TextButton, 8> macroButtons;
     juce::Slider bpm, swing, gate;
     juce::ComboBox mode, order, division, octave, slice, playMode, cycle, key, scaleSelector, chord, inversion, sampleRoot, filter;
-    juce::TextButton perfect{"Perfect Note"}, update{"Updates"};
+    juce::TextButton perfect{"Perfect Note"}, update{"Config"}, windowFullscreen, headerFullscreen;
     juce::TextButton play{"Play"}, arp{"ARP"}, sync{"Host sync"}, open{"Import audio"}, demo{"Samples"};
-    juce::TextButton latch{"Latch"}, presets{"Presets"}, devices{"Audio / MIDI"}, fullscreen{"Fullscreen"}, panic{"Panic"},
-        typing{"Keys"}, layout{"QWERTY"}, lower{"-"}, higher{"+"}, tap{"Tap"};
+    juce::TextButton latch{"Latch"}, presets{"Presets"}, panic{},
+        typing{"Keys"}, layout{"QWERTY"}, lower{"-"}, higher{"+"}, tap{};
     std::array<juce::TextButton, 16> steps;
     std::vector<std::unique_ptr<SliderAttachment>> sliderBindings;
     std::vector<std::unique_ptr<ComboAttachment>> comboBindings;
     std::vector<std::unique_ptr<ButtonAttachment>> buttonBindings;
     std::unique_ptr<juce::FileChooser> chooser;
-    std::unique_ptr<juce::ParameterAttachment> glitchBinding, burnBinding;
+    struct ExtendedKnob
+    {
+        std::unique_ptr<juce::ParameterAttachment> main, extension;
+        float value = 0, over = 0;
+        bool dragging = false, writing = false;
+    };
+    std::array<ExtendedKnob, 8> extended;
     juce::ThreadPool imports{1};
     updates::Release release;
     bool releaseBusy = false, releaseInstalled = false;
@@ -104,7 +135,7 @@ private:
     double previousTap = 0.0;
     int tapCount = 0, keyboardOctave = 4, windowedWidth = designWidth, windowedTitleHeight = 0;
     unsigned lastMidiActivity = 0;
-    float meter = 0, midiMeter = 0, shownGlitch = 0, shownBurn = 0;
-    bool dragging = false, standalone = false, fullscreenRequested = false, loadingSample = false, editingBurn = false, updatingBurn = false;
+    float meter = 0, midiMeter = 0;
+    bool dragging = false, standalone = false, fullscreenRequested = false, loadingSample = false;
 };
 }

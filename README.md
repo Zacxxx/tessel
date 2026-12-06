@@ -73,13 +73,20 @@ Tessel is licensed under GNU AGPL version 3. See [LICENSE](LICENSE). The release
 
 ## Mises à jour et banque locale
 
-- **Updates** vérifie les releases stables à l’ouverture, puis environ une fois par heure quand l’éditeur reste ouvert. Le menu permet aussi de vérifier immédiatement ou d’ouvrir les notes de version GitHub.
+- **Config → Updates** vérifie les releases stables à l’ouverture, puis environ une fois par heure quand l’éditeur reste ouvert. Le menu permet aussi de vérifier immédiatement ou d’ouvrir les notes de version GitHub.
 - Sous Linux x86-64, **Automatic updates** est activé pour les installations utilisateur dans `~/.vst3/Tessel.vst3` et `~/.local/bin/tessel`. L’option peut être décochée dans le menu. Le format ouvert télécharge, vérifie et installe sa mise à jour en arrière-plan. Tessel garde une copie dans le dossier caché `.tessel-backups` à côté de l’installation.
 - En autonome, **Restart Tessel** sauvegarde la session et relance l’application. Avec l’installation automatique désactivée, **Install and relaunch Tessel** fait les deux en un clic. Le VST3 installé prend effet au prochain lancement du DAW.
 - Sur Windows, macOS et pour les installations portables, **Download verified package** vérifie le SHA-256 publié par GitHub et récupère le ZIP correspondant. Ferme l’hôte avant de remplacer les binaires. Une release ancienne ou sans ZIP vérifiable reste accessible depuis la page GitHub.
-- Le menu **Samples** affiche le loop de démonstration et la banque privée si `samples/ooohahh.wav` est à côté du dossier `Standalone` dans le pack, ou si le fichier Linux est installé dans `~/.local/share/Tessel/samples/`.
+- Le menu **Samples** affiche le loop de démonstration et la banque privée si `samples/tesselate-me.wav` est à côté du dossier `Standalone` dans le pack, ou si le fichier Linux est installé dans `~/.local/share/Tessel/samples/`.
 - La CI prépare les ZIP sur chaque plateforme. Pour une release, créer le tag `vX.Y.Z` sur un commit dont la version CMake correspond. Le workflow prépare un brouillon GitHub avec les trois ZIP. La notification devient active une fois ce brouillon publié comme release stable.
 
 ## Version suivante
 
 Découpage manuel avec ajout, déplacement et suppression de marqueurs. Réglage audio du crossfade entre tranches et réglage distinct pour le blur de transition, avec rappel des marqueurs dans les presets.
+
+## Interface de performance
+
+- **Config** regroupe les mises à jour, les périphériques en autonome, le clavier d’ordinateur et le site de Zachari.
+- **Your Presets** contient les huit presets inclus et les sons que tu enregistres dans la banque utilisateur. Les fichiers restent disponibles après fermeture.
+- Les huit macros montent à 150 %. Le pictogramme de chaque macro ouvre trois réglages d’appoint. **Velocity** règle la réponse à la vélocité et **Level** le niveau de sortie.
+- En mode ARP, un clic droit sur une touche la maintient jusqu’au clic droit suivant ou à **Panic**. Le clavier indique les notes maintenues et celles qui sonnent.

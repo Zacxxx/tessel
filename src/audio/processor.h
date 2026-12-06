@@ -65,6 +65,9 @@ public:
     SampleView sampleView();
     float value(const char*) const;
     void setValue(const juce::String&, float);
+    void togglePinnedNote(int note);
+    void clearPinnedNotes();
+    std::array<std::atomic<bool>, 128> pinnedNotes{}, heldNotes{}, soundingNotes{};
     void enqueueUpdate(std::function<void()>);
     void learnMacro(int index) { learning.store(index, std::memory_order_relaxed); }
     int learningMacro() const { return learning.load(std::memory_order_relaxed); }
@@ -103,6 +106,9 @@ private:
     };
     std::array<std::atomic<int>, 8> bindings, pendingValues;
     std::array<juce::RangedAudioParameter*, 8> macroParameters{};
+    std::array<std::atomic<float>*, 8> overParameters{};
+    std::array<std::array<std::atomic<float>*, 3>, 8> detailParameters{};
+    std::atomic<float>* velocityParameter = nullptr;
     std::atomic<int> learning{-1};
 
     std::unordered_map<std::string_view, std::atomic<float>*> cachedValues;
