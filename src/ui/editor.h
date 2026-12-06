@@ -15,6 +15,7 @@ public:
     ~Editor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
+    void parentHierarchyChanged() override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
     bool isInterestedInFileDrag(const juce::StringArray&) override;
@@ -52,6 +53,8 @@ private:
     void setupPerformanceControls();
     void savePerformancePreferences();
     void showDeviceSettings();
+    bool toggleFullscreen();
+    juce::AffineTransform designTransform() const;
     void showPresetMenu();
     void showMidiLearn(int, juce::Component&);
     void applyFactoryPreset(int);
@@ -66,6 +69,7 @@ private:
     Processor& processor;
     Skin skin;
     juce::Image appIcon;
+    juce::Component::SafePointer<juce::DocumentWindow> shortcutWindow;
     juce::TooltipWindow tips{this, 600};
     juce::MidiKeyboardComponent keyboard{processor.keyboard, juce::MidiKeyboardComponent::horizontalKeyboard};
     std::array<juce::Slider, 8> macros;
@@ -74,7 +78,7 @@ private:
     juce::ComboBox mode, order, division, octave, slice, playMode, cycle, key, scaleSelector, chord, inversion, sampleRoot, filter;
     juce::TextButton perfect{"Perfect Note"};
     juce::TextButton play{"Play"}, arp{"ARP"}, sync{"Host sync"}, open{"Import audio"}, demo{"Demo loop"};
-    juce::TextButton latch{"Latch"}, presets{"Presets"}, devices{"Audio / MIDI"}, panic{"Panic"},
+    juce::TextButton latch{"Latch"}, presets{"Presets"}, devices{"Audio / MIDI"}, fullscreen{"Fullscreen"}, panic{"Panic"},
         typing{"Keys"}, layout{"QWERTY"}, lower{"-"}, higher{"+"}, tap{"Tap"};
     std::array<juce::TextButton, 16> steps;
     std::vector<std::unique_ptr<SliderAttachment>> sliderBindings;
@@ -88,9 +92,9 @@ private:
     std::array<int, 16> computerNotes{};
     std::array<double, 4> tapIntervals{};
     double previousTap = 0.0;
-    int tapCount = 0, keyboardOctave = 4;
+    int tapCount = 0, keyboardOctave = 4, windowedWidth = designWidth, windowedTitleHeight = 0;
     unsigned lastMidiActivity = 0;
     float meter = 0, midiMeter = 0, shownGlitch = 0, shownBurn = 0;
-    bool dragging = false, standalone = false, loadingSample = false, editingBurn = false, updatingBurn = false;
+    bool dragging = false, standalone = false, fullscreenRequested = false, loadingSample = false, editingBurn = false, updatingBurn = false;
 };
 }

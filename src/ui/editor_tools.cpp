@@ -131,6 +131,8 @@ void Editor::setupPerformanceControls()
         addAndMakeVisible(*button);
     addChildComponent(devices);
     devices.setVisible(standalone);
+    addChildComponent(fullscreen);
+    fullscreen.setVisible(standalone);
 
     typing.setClickingTogglesState(true);
     typing.setToggleState(preferences ? preferences->getBoolValue("typingKeys", true) : standalone,
@@ -164,6 +166,8 @@ void Editor::setupPerformanceControls()
     presets.onClick = [this] { showPresetMenu(); };
     devices.setTooltip("Select an output, buffer size, sample rate and MIDI input devices");
     devices.onClick = [this] { showDeviceSettings(); };
+    fullscreen.setTooltip("Toggle fullscreen (F11)");
+    fullscreen.onClick = [this] { toggleFullscreen(); };
     panic.setTooltip("Stop all voices, audition, arpeggiation and delay tails");
     panic.onClick = [this] { stopNotes(); };
     tap.setTooltip("Tap twice or more to set the internal tempo");
@@ -192,7 +196,7 @@ void Editor::savePerformancePreferences()
             preferences->setValue("typingKeys", typing.getToggleState());
             preferences->setValue("azerty", layout.getToggleState());
             preferences->setValue("keyOctave", keyboardOctave);
-            preferences->setValue("editorWidth", getWidth());
+            preferences->setValue("editorWidth", fullscreenRequested ? windowedWidth : getWidth());
         }
 }
 
@@ -203,8 +207,55 @@ void Editor::showDeviceSettings()
         holder->showAudioSettingsDialog();
 }
 
-bool Editor::keyPressed(const juce::KeyPress& key, juce::Component*)
+void Editor::parentHierarchyChanged()
 {
+    auto* window = standalone ? findParentComponentOfClass<juce::DocumentWindow>() : nullptr;
+    if (shortcutWindow.getComponent() == window)
+        return;
+
+    if (shortcutWindow != nullptr)
+        shortcutWindow->removeKeyListener(this);
+    shortcutWindow = window;
+    if (shortcutWindow != nullptr)
+        shortcutWindow->addKeyListener(this);
+}
+
+bool Editor::toggleFullscreen()
+{
+    auto* window = shortcutWindow.getComponent();
+    if (window == nullptr)
+        return false;
+
+    releaseComputerKeys(true);
+    fullscreenRequested = !window->isFullScreen();
+    if (fullscreenRequested)
+    {
+        windowedWidth = getWidth();
+        windowedTitleHeight = window->getTitleBarHeight();
+        getConstrainer()->setFixedAspectRatio(0.0);
+        setResizeLimits(1, 1, 16384, 16384);
+        window->setFullScreen(true);
+        window->setTitleBarHeight(0);
+    }
+    else
+    {
+        window->setTitleBarHeight(windowedTitleHeight);
+        window->setFullScreen(false);
+        getConstrainer()->setFixedAspectRatio(static_cast<double>(designWidth) / designHeight);
+        setResizeLimits(864, 600, 1512, 1050);
+    }
+    fullscreen.setButtonText(fullscreenRequested ? "Exit fullscreen" : "Fullscreen");
+    grabKeyboardFocus();
+    return true;
+}
+
+bool Editor::keyPressed(const juce::KeyPress& key, juce::Component* source)
+{
+    if (key.getKeyCode() == juce::KeyPress::F11Key
+        || (key.getKeyCode() == juce::KeyPress::escapeKey && fullscreenRequested))
+        return toggleFullscreen();
+    if (source != this && !isParentOf(source))
+        return false;
     if (key.getKeyCode() == juce::KeyPress::F12Key && standalone)
     {
         stopNotes();

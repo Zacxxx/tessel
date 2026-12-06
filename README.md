@@ -22,6 +22,8 @@ Instrument arp et glitch en VST3 et en application autonome. Les deux formats pa
 
 ## Jouer en direct
 
+- En autonome, **Fullscreen** ou **F11** bascule le plein écran. **Échap** revient à la fenêtre. La mise en page garde ses proportions et se centre sur les écrans larges.
+
 - Dans la version autonome, ouvre **Audio / MIDI**, choisis ta sortie et coche ton contrôleur dans la liste des entrées MIDI. Le voyant **MIDI** réagit aux notes reçues. Dans un DAW, le routage MIDI se règle dans l’hôte.
 - **Keys** transforme le clavier d’ordinateur en piano tant que Tessel a le focus. Choisis **QWERTY** ou **AZERTY**, change d’octave avec **– / +**, et tiens **Maj** pour jouer avec une vélocité forte. Les notes suivies par le clavier d’ordinateur sont relâchées si Tessel perd le focus.
 - La pédale de sustain (CC 64), la molette de modulation (CC 1) et le pitch bend (±2 demi-tons) sont pris en charge. **Latch** maintient l’accord de l’arpégiateur jusqu’à l’accord suivant. **Panic** coupe aussi les retards et l’audition. En autonome, **F12** déclenche Panic.

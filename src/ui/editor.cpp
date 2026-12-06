@@ -236,6 +236,8 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
 
 Editor::~Editor()
 {
+    if (shortcutWindow != nullptr)
+        shortcutWindow->removeKeyListener(this);
     savePerformancePreferences();
     releaseComputerKeys(true);
     removeKeyListener(this);
@@ -273,14 +275,23 @@ void Editor::bind(juce::TextButton& button, const juce::String& id)
     buttonBindings.push_back(std::make_unique<ButtonAttachment>(processor.parameters, id, button));
 }
 
+juce::AffineTransform Editor::designTransform() const
+{
+    const auto scale = std::min(getWidth() / static_cast<float>(designWidth),
+                                getHeight() / static_cast<float>(designHeight));
+    return juce::AffineTransform::scale(scale).translated(
+        (getWidth() - designWidth * scale) * 0.5f,
+        (getHeight() - designHeight * scale) * 0.5f);
+}
+
 void Editor::resized()
 {
-    const auto scale = getWidth() / 1080.0f;
-    const auto place = [scale](juce::Component& component, juce::Rectangle<int> box)
+    const auto transform = designTransform();
+    const auto place = [transform](juce::Component& component, juce::Rectangle<int> box)
     {
         component.setTransform({});
         component.setBounds(box);
-        component.setTransform(juce::AffineTransform::scale(scale));
+        component.setTransform(transform);
     };
     const auto placeLower = [&place](juce::Component& component, juce::Rectangle<int> box)
     {
@@ -312,6 +323,7 @@ void Editor::resized()
     placeLower(layout, {109, 670, 79, 23});
     placeLower(lower, {206, 670, 28, 23});
     placeLower(higher, {266, 670, 28, 23});
+    placeLower(fullscreen, {785, 670, 99, 23});
     placeLower(tap, {891, 670, 65, 23});
     placeLower(panic, {965, 670, 81, 23});
     for (int i = 0; i < 16; ++i)
@@ -333,8 +345,8 @@ void Editor::resized()
 
 void Editor::paint(juce::Graphics& g)
 {
-    g.addTransform(juce::AffineTransform::scale(getWidth() / 1080.0f));
-    g.fillAll(getLookAndFeel().findColour(juce::TextButton::buttonColourId));
+    g.fillAll(paper);
+    g.addTransform(designTransform());
     g.setColour(paper);
     g.fillRect(0, 0, designWidth, designHeight);
     g.setColour(header);
@@ -437,7 +449,8 @@ void Editor::paint(juce::Graphics& g)
         ? juce::String(layout.getToggleState() ? "Q S D F G H J K" : "A S D F G H J K") + "   Play notes"
         : juce::String("Enable Keys to play on the computer keyboard");
     text(g, hint, {313, 667, 415, 29}, 11, secondary);
-    text(g, "WAV / AIFF / FLAC / OGG", {729, 667, 150, 29}, 10, secondary, juce::Justification::centredRight);
+    if (!standalone)
+        text(g, "WAV / AIFF / FLAC / OGG", {729, 667, 150, 29}, 10, secondary, juce::Justification::centredRight);
 }
 
 void Editor::drawWave(juce::Graphics& g)
@@ -488,7 +501,7 @@ void Editor::mouseDown(const juce::MouseEvent& event)
             return;
         }
 
-    const auto point = (event.position * (static_cast<float>(designWidth) / getWidth())).toInt()
+    const auto point = event.position.transformedBy(designTransform().inverted()).toInt()
                        - juce::Point<int>{0, lowerOffset};
     if (!waveBounds.contains(point) || sample.length <= 0 || sample.slices.count == 0)
         return;
