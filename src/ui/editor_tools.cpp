@@ -577,6 +577,11 @@ void Editor::saveYourPreset()
         else
             editor->handleLoad(juce::Result::fail("Could not write this preset"));
     }), true);
+    if (auto* field = window->getTextEditor("name"))
+    {
+        field->grabKeyboardFocus();
+        field->selectAll();
+    }
 }
 
 void Editor::showMidiLearn(int index, juce::Component& macro)
