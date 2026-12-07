@@ -1,7 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "engine.h"
+#include "capture.h"
 #include <mutex>
 #include <string_view>
 #include <unordered_map>
@@ -33,7 +33,7 @@ public:
     ~Processor() override;
     const juce::String getName() const override { return "Tessel"; }
     void prepareToPlay(double, int) override;
-    void releaseResources() override {}
+    void releaseResources() override { capture.finish(); }
     void reset() override { engine.reset(); }
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     bool isBusesLayoutSupported(const BusesLayout&) const override;
@@ -85,6 +85,7 @@ public:
     void clearMacroController(int index);
     static juce::String stepId(int i) { return "step" + juce::String(i + 1); }
 
+    PerformanceCapture capture;
     State parameters;
     juce::MidiKeyboardState keyboard;
     std::atomic<bool> preview{false}, panicPending{false};

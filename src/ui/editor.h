@@ -50,6 +50,18 @@ private:
         void mouseDrag(const juce::MouseEvent&) override;
     };
 
+    class ExportButton final : public juce::TextButton
+    {
+    public:
+        using juce::TextButton::TextButton;
+        std::function<void()> exportDrag;
+        void mouseDown(const juce::MouseEvent&) override;
+        void mouseDrag(const juce::MouseEvent&) override;
+        void mouseUp(const juce::MouseEvent&) override;
+    private:
+        bool dragged = false;
+    };
+
     class PerformanceKeyboard final : public juce::MidiKeyboardComponent
     {
     public:
@@ -81,6 +93,11 @@ private:
     juce::Point<int> wavePoint(const juce::MouseEvent&) const;
     int waveFrame(int x) const;
     int findMarker(int x) const;
+    void setupCapture();
+    void refreshCapture();
+    void toggleCapture(PerformanceCapture::Mode);
+    void dragCapture(ExportButton&, const juce::File&);
+    void saveCapture(const juce::File&);
     void openSample();
     void showSamples();
     void checkUpdates(bool manual);
@@ -132,6 +149,11 @@ private:
     juce::TextButton play{"Play"}, arp{"ARP"}, sync{"Host sync"}, open{"Import audio"}, demo{"Samples"};
     juce::TextButton latch{"Latch"}, presets{"Presets"}, panic{},
         typing{"Keys"}, layout{"QWERTY"}, lower{"-"}, higher{"+"}, tap{};
+    juce::TextButton captureButton{"Capture"}, cycleCapture{"1 cycle"};
+    ExportButton dragMidi{"Drag MIDI"}, dragWav{"Drag WAV"};
+    juce::File capturedMidi, capturedWav;
+    juce::String captureMessage;
+    bool writingCapture = false;
     std::array<StepButton, 16> steps;
     juce::TextButton editSlices{"Edit"}, snapSlices{"Snap"}, zoomOut{"-"}, zoomIn{"+"}, zoomFit{"Fit"};
     juce::Slider sliceFade, sliceBlur;

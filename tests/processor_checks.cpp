@@ -18,11 +18,101 @@ public:
         return info;
     }
 };
+
+bool checkPairedCapture()
+{
+    using Capture = tessel::PerformanceCapture;
+    tessel::Processor processor;
+    processor.prepareToPlay(48000, 256);
+    processor.setValue("mode", 1);
+    processor.setValue("arp", 1);
+    processor.setValue("sync", 0);
+    processor.setValue("bpm", 120);
+    processor.setValue("division", 2);
+    processor.setValue("cycle", 1);
+    processor.setValue("octave", 0);
+    processor.setValue("swing", 0);
+    processor.setValue("karma", 0);
+    processor.setValue("mind", 0);
+    processor.setValue("gate", .60f);
+    processor.setValue(tessel::Processor::stepControlId(0, 4), 3);
+    processor.setValue(tessel::Processor::stepControlId(1, 3), 0);
+    processor.setValue(tessel::Processor::stepControlId(2, 1), 7);
+
+    juce::AudioBuffer<float> buffer(2, 256);
+    juce::MidiBuffer notes;
+    if (!processor.capture.arm(Capture::Mode::cycle))
+        return false;
+    processor.processBlock(buffer, notes);
+    if (processor.capture.state() != Capture::State::armed)
+        return false;
+
+    notes.addEvent(juce::MidiMessage::noteOn(1, 60, .75f), 76);
+    juce::AudioBuffer<float> heard(2, 18000);
+    for (int offset = -76; offset < heard.getNumSamples(); offset += buffer.getNumSamples())
+    {
+        processor.processBlock(buffer, notes);
+        notes.clear();
+        const int start = std::max(offset, 0);
+        const int end = std::min(offset + buffer.getNumSamples(), heard.getNumSamples());
+        for (int ch = 0; ch < 2; ++ch)
+            heard.copyFrom(ch, start, buffer, ch, start - offset, end - start);
+    }
+
+    const auto take = processor.capture.takeReady();
+    juce::TemporaryFile midi(".mid"), audio(".wav");
+    if (!take || take->write(midi.getFile(), audio.getFile()).failed())
+        return false;
+
+    juce::WavAudioFormat format;
+    auto stream = audio.getFile().createInputStream();
+    std::unique_ptr<juce::AudioFormatReader> reader(format.createReaderFor(stream.release(), true));
+    if (!reader || reader->lengthInSamples != heard.getNumSamples() || reader->numChannels != 2
+        || reader->sampleRate != 48000 || reader->bitsPerSample != 24)
+        return false;
+    juce::AudioBuffer<float> decoded(2, heard.getNumSamples());
+    if (!reader->read(&decoded, 0, decoded.getNumSamples(), 0, true, true) || decoded.getMagnitude(0, 18000) < .001f)
+        return false;
+    for (int ch = 0; ch < 2; ++ch)
+        for (int sample = 0; sample < heard.getNumSamples(); ++sample)
+            if (std::abs(heard.getSample(ch, sample) - decoded.getSample(ch, sample)) > 2.0e-7f)
+                return false;
+
+    juce::MidiFile file;
+    auto midiStream = midi.getFile().createInputStream();
+    if (!midiStream || !file.readFrom(*midiStream) || file.getTimeFormat() != 960 || file.getNumTracks() != 1
+        || file.getLastTimestamp() != 720)
+        return false;
+    std::vector<std::pair<int, int>> hits;
+    int releases = 0;
+    for (const auto* event : *file.getTrack(0))
+    {
+        const auto& message = event->message;
+        if (message.isNoteOn())
+            hits.emplace_back(static_cast<int>(message.getTimeStamp()), message.getNoteNumber());
+        else if (message.isNoteOff())
+            ++releases;
+    }
+    if (releases != 4 || hits != std::vector<std::pair<int, int>>{{0, 60}, {80, 60}, {160, 60}, {480, 67}})
+        return false;
+
+    if (!processor.capture.arm(Capture::Mode::free))
+        return false;
+    processor.capture.stop();
+    processor.processBlock(buffer, notes);
+    const auto cancelled = processor.capture.takeReady();
+    return cancelled && cancelled->write(midi.getFile(), audio.getFile()).failed();
+}
 }
 
 int main()
 {
     juce::ScopedJuceInitialiser_GUI initialise;
+    if (!checkPairedCapture())
+    {
+        std::cerr << "A cycle capture should export the audible signal and the matching MIDI hits\n";
+        return 4;
+    }
     {
         tessel::Processor bundled;
         if (bundled.acceptSample(tessel::Processor::readBundledSample()).failed())

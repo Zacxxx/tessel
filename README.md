@@ -94,3 +94,11 @@ Tessel is licensed under GNU AGPL version 3. See [LICENSE](LICENSE). The release
 - **Your Presets** contient les huit presets inclus et les sons que tu enregistres dans la banque utilisateur. Les fichiers restent disponibles après fermeture.
 - Les huit macros montent à 150 %. Le pictogramme de chaque macro ouvre trois réglages d’appoint. **Velocity** règle la réponse à la vélocité et **Level** le niveau de sortie.
 - En mode ARP, un clic droit sur une touche la maintient jusqu’au clic droit suivant ou à **Panic**. Le clavier indique les notes maintenues et celles qui sonnent.
+
+## Envoyer une prise vers FL Studio ou Ableton Live
+
+1. Clique sur **Capture** pour démarrer à la première note, puis sur **Finish** pour terminer. **1 cycle** attend le pas 1 et s’arrête au pas 1 suivant, même si ce premier pas est muet. Lance **Play**, ou joue des notes en mode ARP. La durée maximale d’une prise est de 60 secondes.
+2. Glisse **Drag MIDI** dans le Piano Roll de FL Studio ou vers une piste MIDI de Live. Le fichier contient les hauteurs, vélocités et durées jouées, y compris les répétitions et les variations de probabilité de la prise.
+3. Glisse **Drag WAV** dans la Playlist de FL Studio ou vers une piste audio de Live. Le WAV 24 bits contient la sortie de Tessel, avec les slices, le filtre et les effets. Pour garder la queue des effets, utilise **Capture** et clique sur **Finish** après l’avoir laissée sonner.
+
+Un clic sur **Drag MIDI** ou **Drag WAV** permet aussi d’enregistrer le fichier pour l’importer depuis le DAW. Tessel conserve les prises dans **Tessel/Captures** dans le dossier de données utilisateur, pour que les projets qui référencent directement le WAV puissent le retrouver.

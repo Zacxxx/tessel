@@ -353,6 +353,7 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     keyboard.setColour(juce::MidiKeyboardComponent::textLabelColourId, secondary);
     addAndMakeVisible(keyboard);
     setupPerformanceControls();
+    setupCapture();
     refreshSampleView();
     resized();
     startTimerHz(24);
@@ -446,6 +447,10 @@ void Editor::resized()
     place(filter, {912, 178, 134, 29});
     place(update, {233, 23, 121, 30});
     place(presets, {367, 23, 103, 30});
+    place(captureButton, {482, 43, 82, 25});
+    place(cycleCapture, {570, 43, 70, 25});
+    place(dragMidi, {646, 43, 81, 25});
+    place(dragWav, {733, 43, 76, 25});
     place(tap, {944, 43, 35, 25});
     place(panic, {985, 43, 35, 25});
     place(headerFullscreen, {1032, 20, 32, 29});
@@ -494,7 +499,8 @@ void Editor::paint(juce::Graphics& g)
     wordmark(g, 84, 24);
     const int learning = processor.learningMacro();
     text(g, learning >= 0 ? "Move CC / " + juce::String(macroNames[static_cast<size_t>(learning)]) : presetName,
-         {482, 24, 178, 28}, 12, learning >= 0 ? clay : secondary);
+         {482, 14, 220, 22}, 12, learning >= 0 ? clay : secondary);
+    text(g, captureMessage, {815, 43, 125, 25}, 11, secondary);
     text(g, "MIDI", {722, 18, 40, 18}, 11, ink);
     g.setColour(midiMeter > 0.1f ? moss : line);
     g.fillEllipse(756.0f, 24.0f, 7.0f, 7.0f);
@@ -834,6 +840,7 @@ void Editor::timerCallback()
         checkUpdates(false);
     }
     refreshSampleView();
+    refreshCapture();
     const bool manual = processor.value("manual_slices") > .5f;
     editSlices.setToggleState(manual, juce::dontSendNotification);
     editSlices.setEnabled(sample.length > 0);

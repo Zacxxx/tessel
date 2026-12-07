@@ -193,6 +193,30 @@ public:
                 notes[static_cast<size_t>(voice.note)] = true;
     }
 
+    struct CapturedVoice
+    {
+        uint64_t trigger = 0;
+        int note = -1;
+        float velocity = 0;
+    };
+
+    static constexpr int voiceCount = 16;
+    using CapturedVoices = std::array<CapturedVoice, voiceCount>;
+
+    CapturedVoices capturedVoices() const
+    {
+        CapturedVoices result;
+        for (size_t i = 0; i < voices.size(); ++i)
+        {
+            const auto& voice = voices[i];
+            if (voice.note >= 0 && voice.stage != released)
+                result[i] = {voice.trigger, voice.note, voice.velocity};
+        }
+        return result;
+    }
+
+    bool beginsCycle() const { return cycleStart; }
+
     void noteOn(int note, float velocity, const Settings& settings, const Sample* sample,
                 const Slices* slices)
     {
@@ -268,6 +292,7 @@ public:
 
     std::pair<float, float> tick(const Settings& settings, const Sample* sample, const Slices* slices)
     {
+        cycleStart = false;
         pitchBend += (targetBend - pitchBend) * 0.004f;
         const bool latch = settings.arp && settings.latch;
         if (wasLatched && !latch && !pedalDown)
@@ -427,6 +452,7 @@ private:
         bool arp = false, audition = false;
         float envelope = 0, velocity = 0, pan = 0, noiseMemory = 0;
         float sampleGain = 0.0f, fadeStart = 0.0f;
+        uint64_t trigger = 0;
         uint32_t noiseSeed = 1;
         double phase = 0, second = 0, sub = 0, position = 0, age = 0, frequency = 0;
         std::array<std::array<float, 2>, 2> filter{};
@@ -546,6 +572,7 @@ private:
 
         const auto stepIndex = counter++;
         currentStep = static_cast<int>(stepIndex % static_cast<uint64_t>(settings.steps));
+        cycleStart = currentStep == 0;
         stepLength = rate * 60.0 / settings.bpm * settings.division;
         const double swing = (stepIndex % 2 == 0 ? 1.0 : -1.0) * settings.swing * 0.45;
         phase += stepLength * (1.0 + swing);
@@ -644,6 +671,7 @@ private:
         auto& voice = *found;
         voice = {};
         voice.note = note;
+        voice.trigger = ++triggerCount;
         voice.sourceNote = sourceNote;
         voice.mode = settings.mode;
         voice.arp = arpVoice;
@@ -834,7 +862,7 @@ private:
         return {channel(sample->left), channel(sample->right.empty() ? sample->left : sample->right)};
     }
 
-    std::array<Voice, 16> voices{};
+    std::array<Voice, voiceCount> voices{};
     Repeat repeat;
     std::array<float, 128> velocities{};
     std::array<bool, 128> keysDown{}, pinned{};
@@ -843,7 +871,8 @@ private:
     std::vector<float> memoryLeft, memoryRight;
     size_t write = 0;
     double rate = 48000, phase = 0, stepLength = 4000;
-    uint64_t counter = 0, pressCount = 0;
+    uint64_t counter = 0, pressCount = 0, triggerCount = 0;
+    bool cycleStart = false;
     int currentStep = -1, lastNote = -1, lastSlice = -1, gateRemaining = 0, holdCounter = 0, walk = 0;
     bool stepGlitch = false, wasArp = false, wasPreview = false, wasLatched = false, pedalDown = false;
     float burnAmount = 0.0f, burnLeft = 0.0f, burnRight = 0.0f;

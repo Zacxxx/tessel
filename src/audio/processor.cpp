@@ -305,6 +305,7 @@ Settings Processor::settings() const
 
 void Processor::prepareToPlay(double sampleRate, int)
 {
+    capture.prepared(sampleRate);
     deviceRate = sampleRate;
     hostPlaying = false;
     engine.prepare(sampleRate);
@@ -410,6 +411,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
     auto* left = buffer.getWritePointer(0);
     auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
     float maximum = 0.0f;
+    bool recording = capture.beginBlock();
     for (int index = 0; index < count; ++index)
     {
         while (event != end && (*event).samplePosition <= index)
@@ -451,6 +453,9 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
         left[index] = right ? frame.first : (frame.first + frame.second) * 0.5f;
         if (right)
             right[index] = frame.second;
+        if (recording)
+            recording = capture.record(engine, left[index], right ? right[index] : 0.0f,
+                                       buffer.getNumChannels(), deviceRate, s.bpm);
         maximum = std::max({maximum, std::abs(frame.first), std::abs(frame.second)});
     }
     std::array<bool, 128> sounding{};
