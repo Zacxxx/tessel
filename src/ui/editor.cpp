@@ -79,6 +79,8 @@ juce::String knobText(const juce::String& id, double value)
 {
     if (id == "cutoff")
         return value >= 1000 ? juce::String(value * 0.001, 1) + "k" : juce::String(juce::roundToInt(value)) + "Hz";
+    if (id == "slice_xfade")
+        return juce::String(value, value == std::floor(value) ? 0 : 1) + " ms";
     if (id == "attack" || id == "decay" || id == "release")
         return value >= 1 ? juce::String(value, 2) + "s" : juce::String(juce::roundToInt(value * 1000)) + "ms";
     if (id == "bpm")
@@ -138,6 +140,11 @@ void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, cons
     g.fillRoundedRectangle(bounds, 4.0f);
     g.setColour(b.hasKeyboardFocus(false) ? clay : line);
     g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+    if (b.getProperties().getWithDefault("stepOverride", false))
+    {
+        g.setColour(juce::Colour(0xffdcb37e));
+        g.fillRect(bounds.getRight() - 8.0f, bounds.getY() + 5.0f, 4.0f, 4.0f);
+    }
     const auto icon = b.getProperties().getWithDefault("icon", "").toString();
     if (icon.isEmpty())
         return;
@@ -264,8 +271,9 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     for (int i = 0; i < 16; ++i)
     {
         auto& step = steps[static_cast<size_t>(i)];
+        step.edit = [this, i] { showStepDetails(i); };
         step.setButtonText(juce::String(i + 1).paddedLeft('0', 2));
-        step.setTooltip("Toggle step " + juce::String(i + 1));
+        step.setTooltip("Click to toggle / right-click to edit step " + juce::String(i + 1));
         step.setColour(juce::TextButton::buttonOnColourId, moss);
         bind(step, Processor::stepId(i));
     }
@@ -300,6 +308,35 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     play.setTooltip("Play a built-in phrase or arpeggiate your held keys");
     play.onClick = [this] { processor.preview.store(play.getToggleState(), std::memory_order_relaxed); };
     open.onClick = [this] { openSample(); };
+    for (auto* control : {&editSlices, &zoomOut, &zoomIn, &zoomFit})
+        addAndMakeVisible(*control);
+    bind(snapSlices, "slice_snap");
+    editSlices.setTooltip("Edit markers / Double-click adds, drag moves, right-click removes");
+    editSlices.onClick = [this]
+    {
+        processor.setManualSlicesEnabled(processor.value("manual_slices") <= 0.5f);
+        refreshSampleView();
+    };
+    snapSlices.setTooltip("Snap edited markers to nearby zero crossings");
+    zoomIn.setTooltip("Zoom into the waveform / Use Shift + wheel to pan");
+    zoomOut.setTooltip("Zoom out of the waveform");
+    zoomFit.setTooltip("Show the entire audio file");
+    zoomIn.onClick = [this] { zoomWave(1.75, .5f); };
+    zoomOut.onClick = [this] { zoomWave(1.0 / 1.75, .5f); };
+    zoomFit.onClick = [this] { setWaveViewport(0, sample.length); };
+    const auto transition = [this](juce::Slider& control, const char* id, const char* label)
+    {
+        control.setSliderStyle(juce::Slider::LinearHorizontal);
+        control.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        control.setTitle(label);
+        control.setTooltip(label);
+        control.setColour(juce::Slider::trackColourId, moss.withAlpha(.64f));
+        control.setColour(juce::Slider::thumbColourId, moss);
+        addAndMakeVisible(control);
+        sliderBindings.push_back(std::make_unique<SliderAttachment>(processor.parameters, id, control));
+    };
+    transition(sliceFade, "slice_xfade", "Slice crossfade in milliseconds");
+    transition(sliceBlur, "slice_blur", "Smear the edges of slices independently of the global Blur");
     demo.onClick = [this] { showSamples(); };
     addAndMakeVisible(update);
     update.getProperties().set("icon", "config");
@@ -316,7 +353,7 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     keyboard.setColour(juce::MidiKeyboardComponent::textLabelColourId, secondary);
     addAndMakeVisible(keyboard);
     setupPerformanceControls();
-    sample = processor.sampleView();
+    refreshSampleView();
     resized();
     startTimerHz(24);
 }
@@ -424,7 +461,14 @@ void Editor::resized()
     }
     for (size_t i = 0; i < synth.size(); ++i)
         placeLower(synth[i], {35 + static_cast<int>(i) * 57, 585, 54, 37});
+    placeLower(editSlices, {463, 401, 54, 27});
+    placeLower(snapSlices, {523, 401, 55, 27});
+    placeLower(zoomOut, {586, 401, 24, 27});
+    placeLower(zoomIn, {614, 401, 24, 27});
+    placeLower(zoomFit, {642, 401, 28, 27});
     placeLower(slice, {675, 401, 134, 27});
+    placeLower(sliceFade, {188, 553, 90, 16});
+    placeLower(sliceBlur, {425, 553, 90, 16});
     placeLower(demo, {818, 401, 102, 27});
     placeLower(open, {929, 401, 117, 27});
     placeLower(keyboard, {631, 574, 415, 63});
@@ -516,11 +560,15 @@ void Editor::paint(juce::Graphics& g)
     const auto description = feedback.isNotEmpty() ? feedback
         : (sample.length == 0 ? juce::String{} : sample.name + "   " + juce::String(sample.seconds, 2) + " s   "
                                                        + juce::String(sample.slices.count) + " slices");
-    text(g, description, {180, 401, 484, 26}, 12, feedback.isEmpty() ? secondary : clay);
+    text(g, description, {180, 401, 277, 26}, 12, feedback.isEmpty() ? secondary : clay);
     drawWave(g);
 
     section({22, 549, 1036, 102}, 6, lowerOffset);
     text(g, "VOICE", {34, 554, 90, 18}, 11, secondary);
+    text(g, "SLICE FADE", {119, 553, 69, 16}, 10, secondary);
+    text(g, knobText("slice_xfade", sliceFade.getValue()), {282, 553, 53, 16}, 10, secondary);
+    text(g, "SLICE BLUR", {355, 553, 70, 16}, 10, secondary);
+    text(g, knobText("slice_blur", sliceBlur.getValue()), {520, 553, 50, 16}, 10, secondary);
     text(g, "KEYS / MIDI", {631, 554, 174, 18}, 11, secondary);
     for (size_t i = 0; i < synth.size(); ++i)
     {
@@ -535,20 +583,92 @@ void Editor::paint(juce::Graphics& g)
 
 }
 
+void Editor::refreshSampleView()
+{
+    auto next = processor.sampleView();
+    const bool changed = next.generation != sample.generation;
+    sample = std::move(next);
+    if (changed)
+    {
+        draggingMarker = -1;
+        setWaveViewport(0, sample.length);
+    }
+}
+
+void Editor::setWaveViewport(int first, int frames)
+{
+    if (sample.length <= 0)
+    {
+        waveFirst = waveFrames = 0;
+        wavePeaks = {};
+        return;
+    }
+    waveFrames = std::clamp(frames, std::min(32, sample.length), sample.length);
+    waveFirst = std::clamp(first, 0, sample.length - waveFrames);
+    wavePeaks = processor.zoomPeaks(waveFirst, waveFirst + waveFrames);
+    repaint();
+}
+
+void Editor::zoomWave(double factor, float anchor)
+{
+    if (sample.length <= 0 || waveFrames <= 0)
+        return;
+    anchor = std::clamp(anchor, 0.0f, 1.0f);
+    factor = std::clamp(factor, .125, 8.0);
+    const int next = std::clamp(juce::roundToInt(waveFrames / factor), std::min(32, sample.length), sample.length);
+    const int first = waveFirst + juce::roundToInt((waveFrames - next) * anchor);
+    setWaveViewport(first, next);
+}
+
+juce::Point<int> Editor::wavePoint(const juce::MouseEvent& event) const
+{
+    return event.position.transformedBy(designTransform().inverted()).toInt() - juce::Point<int>{0, lowerOffset};
+}
+
+int Editor::waveFrame(int x) const
+{
+    const auto area = waveBounds.reduced(8, 7);
+    return std::clamp(waveFirst + juce::roundToInt(static_cast<double>(x - area.getX()) * waveFrames / area.getWidth()),
+                      0, sample.length - 1);
+}
+
+int Editor::findMarker(int x) const
+{
+    const auto area = waveBounds.reduced(8, 7);
+    int distance = 8, marker = -1;
+    for (int i = 1; i < sample.slices.count; ++i)
+    {
+        const auto frame = sample.slices.points[static_cast<size_t>(i)];
+        if (frame < waveFirst || frame >= waveFirst + waveFrames)
+            continue;
+        const int at = area.getX() + juce::roundToInt(static_cast<double>(frame - waveFirst) * area.getWidth() / waveFrames);
+        if (const auto delta = std::abs(x - at); delta < distance)
+        {
+            marker = i;
+            distance = delta;
+        }
+    }
+    return marker;
+}
+
 void Editor::drawWave(juce::Graphics& g)
 {
     card(g, waveBounds, dragging ? blush : paper);
     const auto area = waveBounds.reduced(8, 7);
-    if (sample.length == 0)
+    if (sample.length <= 0 || waveFrames <= 0)
     {
-        text(g, dragging ? "Release to import audio" : "Drop audio here or load the demo loop", area, 13,
+        text(g, dragging ? "Release to import audio" : "Drop audio here or choose Samples", area, 13,
              secondary, juce::Justification::centred);
         return;
     }
-    const auto position = [&](int frame) { return area.getX() + area.getWidth() * (frame / static_cast<float>(sample.length)); };
+    juce::Graphics::ScopedSaveState clipped(g);
+    g.reduceClipRegion(area);
+    const auto position = [&](int frame)
+    {
+        return area.getX() + area.getWidth() * ((frame - waveFirst) / static_cast<float>(waveFrames));
+    };
     const int activeSlice = processor.activeSlice.load(std::memory_order_relaxed);
-    const int sliceCount = sample.slices.count;
-    for (int i = 0; i < sliceCount; ++i)
+    for (int i = 0; i < sample.slices.count; ++i)
     {
         const auto x = position(sample.slices.points[static_cast<size_t>(i)]);
         const auto end = position(sample.slices.points[static_cast<size_t>(i + 1)]);
@@ -561,15 +681,21 @@ void Editor::drawWave(juce::Graphics& g)
     for (int i = 0; i < Processor::waveformSize; ++i)
     {
         const auto x = area.getX() + i * area.getWidth() / static_cast<float>(Processor::waveformSize);
-        const auto height = sample.peaks[static_cast<size_t>(i)] * (area.getHeight() * 0.49f);
-        g.drawLine(x, area.getCentreY() - height, x, area.getCentreY() + height, 1.6f);
+        const auto height = wavePeaks[static_cast<size_t>(i)] * (area.getHeight() * 0.45f);
+        g.drawLine(x, area.getCentreY() - height, x, area.getCentreY() + height, 1.5f);
     }
-    for (int i = 0; i < sliceCount; ++i)
+    const bool manual = processor.value("manual_slices") > 0.5f;
+    for (int i = 0; i < sample.slices.count; ++i)
     {
         const int x = juce::roundToInt(position(sample.slices.points[static_cast<size_t>(i)]));
-        g.setColour(i == activeSlice ? clay : secondary.withAlpha(0.63f));
+        if (x < area.getX() || x >= area.getRight())
+            continue;
+        const auto color = i == draggingMarker || i == activeSlice ? clay : secondary;
+        g.setColour(color.withAlpha(.75f));
         g.drawVerticalLine(x, static_cast<float>(area.getY()), static_cast<float>(area.getBottom()));
-        text(g, juce::String(i + 1).paddedLeft('0', 2), {x + 3, area.getY(), 20, 13}, 10, secondary);
+        if (manual && i > 0)
+            g.fillRoundedRectangle(x - 3.0f, static_cast<float>(area.getY()), 7.0f, 8.0f, 2.0f);
+        text(g, juce::String(i + 1).paddedLeft('0', 2), {x + 5, area.getY(), 20, 13}, 10, color);
     }
 }
 
@@ -583,23 +709,78 @@ void Editor::mouseDown(const juce::MouseEvent& event)
             return;
         }
 
-    const auto point = event.position.transformedBy(designTransform().inverted()).toInt()
-                       - juce::Point<int>{0, lowerOffset};
-    if (!waveBounds.contains(point) || sample.length <= 0 || sample.slices.count == 0)
+    const auto point = wavePoint(event);
+    if (!waveBounds.contains(point) || waveFrames <= 0 || sample.slices.count == 0)
         return;
-    const auto area = waveBounds.reduced(8, 7);
-    const int frame = juce::jlimit(0, sample.length - 1,
-        juce::roundToInt((point.x - area.getX()) * sample.length / static_cast<float>(area.getWidth())));
+    const bool manual = processor.value("manual_slices") > .5f;
+    const int marker = manual ? findMarker(point.x) : -1;
+    if (event.mods.isPopupMenu())
+    {
+        if (marker >= 0)
+        {
+            processor.editSlice(sample.generation, Processor::SliceEdit::remove, marker, 0, false);
+            refreshSampleView();
+        }
+        return;
+    }
+    if (marker >= 0)
+    {
+        draggingMarker = marker;
+        return;
+    }
     const auto end = sample.slices.points.begin() + sample.slices.count + 1;
-    const auto offset = std::upper_bound(sample.slices.points.begin(), end, frame) - sample.slices.points.begin();
-    processor.audition.store(static_cast<int>(offset) - 1, std::memory_order_relaxed);
+    const auto position = std::upper_bound(sample.slices.points.begin(), end, waveFrame(point.x));
+    processor.audition.store(static_cast<int>(position - sample.slices.points.begin()) - 1, std::memory_order_relaxed);
+}
+
+void Editor::mouseDrag(const juce::MouseEvent& event)
+{
+    if (draggingMarker < 0 || waveFrames <= 0 || processor.value("manual_slices") <= .5f)
+        return;
+    processor.editSlice(sample.generation, Processor::SliceEdit::move, draggingMarker,
+                        waveFrame(wavePoint(event).x), snapSlices.getToggleState());
+    refreshSampleView();
+    repaint();
+}
+
+void Editor::mouseDoubleClick(const juce::MouseEvent& event)
+{
+    const auto point = wavePoint(event);
+    if (!event.mods.isLeftButtonDown() || !waveBounds.contains(point) || waveFrames <= 0
+        || processor.value("manual_slices") <= .5f || findMarker(point.x) >= 0)
+        return;
+    processor.audition.store(-1, std::memory_order_relaxed);
+    processor.editSlice(sample.generation, Processor::SliceEdit::insert, 0, waveFrame(point.x), snapSlices.getToggleState());
+    refreshSampleView();
+    repaint();
 }
 
 void Editor::mouseUp(const juce::MouseEvent& event)
 {
     if (event.eventComponent != this)
         return;
+    draggingMarker = -1;
     processor.audition.store(-1, std::memory_order_relaxed);
+}
+
+void Editor::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+    const auto point = wavePoint(event);
+    if (!waveBounds.contains(point) || waveFrames <= 0)
+    {
+        juce::AudioProcessorEditor::mouseWheelMove(event, wheel);
+        return;
+    }
+    if (event.mods.isShiftDown() || std::abs(wheel.deltaX) > std::abs(wheel.deltaY))
+    {
+        const float delta = wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
+        setWaveViewport(waveFirst - juce::roundToInt(delta * waveFrames * .7f), waveFrames);
+    }
+    else if (wheel.deltaY != 0.0f)
+    {
+        const auto area = waveBounds.reduced(8, 7);
+        zoomWave(std::exp(wheel.deltaY * 2.0), (point.x - area.getX()) / static_cast<float>(area.getWidth()));
+    }
 }
 
 bool Editor::isInterestedInFileDrag(const juce::StringArray& files)
@@ -640,7 +821,7 @@ void Editor::openSample()
 void Editor::handleLoad(juce::Result result)
 {
     feedback = result.failed() ? result.getErrorMessage() : juce::String{};
-    sample = processor.sampleView();
+    refreshSampleView();
     repaint();
 }
 
@@ -652,7 +833,15 @@ void Editor::timerCallback()
         nextReleaseCheck = now + 60.0 * 60.0 * 1000.0;
         checkUpdates(false);
     }
-    sample = processor.sampleView();
+    refreshSampleView();
+    const bool manual = processor.value("manual_slices") > .5f;
+    editSlices.setToggleState(manual, juce::dontSendNotification);
+    editSlices.setEnabled(sample.length > 0);
+    snapSlices.setEnabled(manual && sample.length > 0);
+    slice.setEnabled(!manual);
+    zoomIn.setEnabled(waveFrames > 32);
+    zoomFit.setEnabled(waveFrames < sample.length);
+    zoomOut.setEnabled(waveFrames < sample.length);
     keyboard.repaint();
     positionFullscreenButton();
     releaseComputerKeys(!hasKeyboardFocus(true));
@@ -676,6 +865,12 @@ void Editor::timerCallback()
     {
         auto& button = steps[static_cast<size_t>(i)];
         button.setEnabled(i < length);
+        const bool overridden = processor.stepHasOverrides(i);
+        if (static_cast<bool>(button.getProperties().getWithDefault("stepOverride", false)) != overridden)
+        {
+            button.getProperties().set("stepOverride", overridden);
+            button.repaint();
+        }
         const bool active = current == i && i < length;
         if (static_cast<bool>(button.getProperties().getWithDefault("playing", false)) != active)
         {

@@ -42,6 +42,20 @@ int main()
     first.setValue("slice", 3);
     first.setValue("color", 0.83f);
 
+    first.setManualSlicesEnabled(true);
+    const auto original = first.sampleView();
+    if (!first.editSlice(original.generation, tessel::Processor::SliceEdit::move, 1, 4700, false)
+        || !first.editSlice(original.generation, tessel::Processor::SliceEdit::insert, 0, 2500, false)
+        || !first.editSlice(original.generation, tessel::Processor::SliceEdit::remove, 3, 0, false))
+        return 3;
+    first.setValue("slice_xfade", 24);
+    first.setValue("slice_blur", .43f);
+    first.setValue(tessel::Processor::stepControlId(3, 0), 6);
+    first.setValue(tessel::Processor::stepControlId(3, 1), -5);
+    first.setValue(tessel::Processor::stepControlId(3, 2), 2);
+    first.setValue(tessel::Processor::stepControlId(3, 3), .61f);
+    first.setValue(tessel::Processor::stepControlId(3, 4), 4);
+
     juce::MemoryBlock state;
     first.getStateInformation(state);
     tessel::Processor restored;
@@ -52,6 +66,18 @@ int main()
     {
         std::cerr << "State restore lost the embedded sample, slice map, engine or macro value\n";
         return 1;
+    }
+
+    const auto loaded = [&](int control)
+    {
+        return restored.parameters.getRawParameterValue(tessel::Processor::stepControlId(3, control))->load();
+    };
+    if (view.slices.points[1] != 2500 || view.slices.points[2] != 4700 || view.slices.points[3] != 12000
+        || restored.value("slice_xfade") != 24 || std::abs(restored.value("slice_blur") - .43f) > .001f
+        || loaded(0) != 6 || loaded(1) != -5 || loaded(2) != 2 || std::abs(loaded(3) - .61f) > .001f || loaded(4) != 4)
+    {
+        std::cerr << "Manual markers, transitions and per-step controls should survive a state round trip\n";
+        return 3;
     }
 
     restored.prepareToPlay(48000, 256);
@@ -92,11 +118,17 @@ int main()
     mapped.setValue("latch", 1);
     auto legacyState = juce::ValueTree::readFromData(state.getData(), state.getSize());
     legacyState.removeChild(legacyState.getChildWithProperty("id", "latch"), nullptr);
+    legacyState.removeProperty("sliceMarkers", nullptr);
+    const auto legacyPitch = tessel::Processor::stepControlId(3, 1);
+    legacyState.removeChild(legacyState.getChildWithProperty("id", legacyPitch), nullptr);
+    legacyState.removeChild(legacyState.getChildWithProperty("id", "manual_slices"), nullptr);
+    mapped.setValue(legacyPitch, 12);
     juce::MemoryBlock legacy;
     juce::MemoryOutputStream legacyStream(legacy, false);
     legacyState.writeToStream(legacyStream);
     if (!mapped.restoreState(legacy.getData(), static_cast<int>(legacy.getSize()))
-        || mapped.value("latch") != 0 || mapped.macroController(3) != -1)
+        || mapped.value("latch") != 0 || mapped.macroController(3) != -1
+        || mapped.value("manual_slices") != 0 || mapped.parameters.getRawParameterValue(legacyPitch)->load() != 0)
     {
         std::cerr << "A legacy preset should use defaults for new settings\n";
         return 1;

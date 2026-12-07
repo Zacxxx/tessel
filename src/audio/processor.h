@@ -26,6 +26,7 @@ public:
         Slices slices;
         int length = 0;
         double seconds = 0;
+        uint64_t generation = 0;
     };
 
     Processor();
@@ -66,6 +67,12 @@ public:
     juce::Result loadSample(const juce::File&);
     juce::Result loadDemoSample();
     SampleView sampleView();
+    std::array<float, waveformSize> zoomPeaks(int first, int last) const;
+    enum class SliceEdit { insert, move, remove };
+    bool editSlice(uint64_t generation, SliceEdit action, int marker, int frame, bool snap);
+    void setManualSlicesEnabled(bool enabled);
+    static juce::String stepControlId(int step, int control);
+    bool stepHasOverrides(int step) const;
     float value(const char*) const;
     void setValue(const juce::String&, float);
     void togglePinnedNote(int note);
@@ -93,6 +100,8 @@ private:
         Sample audio;
         SampleView view;
         std::array<Slices, 4> maps;
+        mutable juce::SpinLock manualLock;
+        mutable Slices manual;
         juce::MemoryBlock encoded;
     };
 
@@ -116,11 +125,14 @@ private:
 
     std::unordered_map<std::string_view, std::atomic<float>*> cachedValues;
     std::array<std::atomic<float>*, 16> stepParameters{};
+    std::array<std::array<std::atomic<float>*, 5>, 16> stepControls{};
+    uint64_t sampleGeneration = 0;
     std::mutex sampleMutex;
     std::shared_ptr<const Asset> published;
     std::shared_ptr<Asset> asset;
     bool sampleChanged = false;
     Engine engine;
+    Slices renderManual;
     double deviceRate = 48000, expectedPpq = 0.0, previousDivision = 0.0, previousBar = 0.0;
     int previousCycle = 16;
     bool hostPlaying = false;

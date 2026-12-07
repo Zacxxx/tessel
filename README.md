@@ -80,9 +80,13 @@ Tessel is licensed under GNU AGPL version 3. See [LICENSE](LICENSE). The release
 - **Samples → Bundled Samples** contient **Pocket Relay** et **tesselate-me.wav** en autonome et en VST3. Choisis un sample et clique sur **Play** pour essayer le séquenceur. Le WAV de *tesselate-me* est aussi proposé séparément avec chaque release.
 - La CI prépare les ZIP sur chaque plateforme. Pour une release, créer le tag `vX.Y.Z` sur un commit dont la version CMake correspond. Le workflow prépare un brouillon GitHub avec les trois ZIP de plateforme, le pack de samples et les sommes SHA-256. La notification devient active une fois ce brouillon publié comme release stable.
 
-## Version suivante
+## Tranches manuelles et motifs par pas
 
-Découpage manuel avec ajout, déplacement et suppression de marqueurs. Réglage audio du crossfade entre tranches et réglage distinct pour le blur de transition, avec rappel des marqueurs dans les presets.
+- Charge un sample dans **Samples** ou **Import audio**, puis clique sur **Edit** pour copier la grille actuelle dans une carte manuelle. Double-clique dans une zone libre de la forme d’onde pour ajouter une coupe, glisse sa poignée pour la déplacer et clique droit sur la poignée pour la supprimer. Un clic ailleurs permet d’écouter la tranche. **Snap** cale les marqueurs sur un passage par zéro proche.
+- La molette zoome autour du curseur, et **Maj + molette** déplace la vue. Les boutons **−**, **+** et **Fit** changent le zoom. Quitter **Edit** remet la carte automatique et conserve les coupes manuelles.
+- **Slice Fade** règle le fondu jusqu’à 100 ms. Quand l’arpégiateur enchaîne deux voix de sample qui se chevauchent, la tranche sortante et la suivante sont fondues l’une dans l’autre. **Slice Blur** adoucit les bords par mélange avec des lectures légèrement décalées, indépendamment de la macro **Blur**.
+- Clique droit sur un pas pour régler la tranche, le décalage de hauteur en demi-tons, le sens de lecture, la probabilité et le nombre de déclenchements (1–8). **Auto** conserve le choix de tranche de l’arpégiateur, et **Follow** conserve ses variations de sens. La probabilité est évaluée une fois par pas et les répétitions partagent sa durée.
+- Les coupes, les transitions et les réglages par pas sont enregistrés dans les presets `.tessel` et dans l’état du VST3.
 
 ## Interface de performance
 

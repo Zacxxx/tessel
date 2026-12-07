@@ -19,6 +19,9 @@ public:
     void parentHierarchyChanged() override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool isInterestedInFileDrag(const juce::StringArray&) override;
     void fileDragEnter(const juce::StringArray&, int, int) override;
     void fileDragExit(const juce::StringArray&) override;
@@ -36,6 +39,15 @@ private:
                                          const juce::PopupMenu::Item&, const juce::PopupMenu::Options&) override;
         void drawComboBox(juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override;
         void drawRotarySlider(juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
+    };
+
+    class StepButton final : public juce::TextButton
+    {
+    public:
+        std::function<void()> edit;
+        void mouseDown(const juce::MouseEvent&) override;
+        void mouseUp(const juce::MouseEvent&) override;
+        void mouseDrag(const juce::MouseEvent&) override;
     };
 
     class PerformanceKeyboard final : public juce::MidiKeyboardComponent
@@ -62,6 +74,13 @@ private:
     void bind(juce::TextButton&, const juce::String&);
     void timerCallback() override;
     void drawWave(juce::Graphics&);
+    void showStepDetails(int);
+    void refreshSampleView();
+    void setWaveViewport(int first, int frames);
+    void zoomWave(double amount, float anchor);
+    juce::Point<int> wavePoint(const juce::MouseEvent&) const;
+    int waveFrame(int x) const;
+    int findMarker(int x) const;
     void openSample();
     void showSamples();
     void checkUpdates(bool manual);
@@ -113,7 +132,11 @@ private:
     juce::TextButton play{"Play"}, arp{"ARP"}, sync{"Host sync"}, open{"Import audio"}, demo{"Samples"};
     juce::TextButton latch{"Latch"}, presets{"Presets"}, panic{},
         typing{"Keys"}, layout{"QWERTY"}, lower{"-"}, higher{"+"}, tap{};
-    std::array<juce::TextButton, 16> steps;
+    std::array<StepButton, 16> steps;
+    juce::TextButton editSlices{"Edit"}, snapSlices{"Snap"}, zoomOut{"-"}, zoomIn{"+"}, zoomFit{"Fit"};
+    juce::Slider sliceFade, sliceBlur;
+    int waveFirst = 0, waveFrames = 0, draggingMarker = -1;
+    std::array<float, Processor::waveformSize> wavePeaks{};
     std::vector<std::unique_ptr<SliderAttachment>> sliderBindings;
     std::vector<std::unique_ptr<ComboAttachment>> comboBindings;
     std::vector<std::unique_ptr<ButtonAttachment>> buttonBindings;

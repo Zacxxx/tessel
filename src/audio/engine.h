@@ -2,6 +2,7 @@
 
 #include "music.h"
 #include "macro_controls.h"
+#include "slice_editing.h"
 
 #include <algorithm>
 #include <array>
@@ -13,19 +14,12 @@
 
 namespace tessel
 {
-constexpr int maxSlices = 32;
 constexpr double tau = 2.0 * std::numbers::pi;
 
 struct Sample
 {
     std::vector<float> left, right;
     double rate = 48000;
-};
-
-struct Slices
-{
-    std::array<int, maxSlices + 1> points{};
-    int count = 0;
 };
 
 inline Slices analyze(const std::vector<float>& audio, double rate, float sensitivity, bool grid)
@@ -106,13 +100,20 @@ inline Slices analyze(const std::vector<float>& audio, double rate, float sensit
     return result;
 }
 
+struct StepSettings
+{
+    int slice = 0, pitch = 0, direction = 0, repeats = 1;
+    float chance = 1.0f;
+};
+
 struct Settings
 {
     int mode = 0, order = 0, octave = 2, steps = 16;
     int playMode = classic, filter = lowPass, sampleRoot = 60, key = 0, scale = 0;
     int chord = 0, inversion = 0;
     bool perfect = false;
-    float velocityResponse = 1.0f;
+    float velocityResponse = 1.0f, sliceCrossfade = 0.0f, sliceBlur = 0.0f;
+    std::array<StepSettings, 16> stepControls{};
     std::array<std::array<float, 3>, 8> details = defaultMacroControls;
     std::array<float, 8> over{};
     bool arp = true, preview = false, clock = false, latch = false;
@@ -152,6 +153,7 @@ public:
         pitchBend = targetBend = modWheel = 0.0f;
         phase = 0;
         gateRemaining = 0;
+        repeat = {};
         lastCutoff = -1;
         counter = 0;
         currentStep = lastNote = lastSlice = -1;
@@ -167,12 +169,15 @@ public:
         for (auto& voice : voices)
             if (voice.mode == samplerEngine)
                 voice = {};
+        repeat = {};
     }
 
     void sync(double untilStep, int nextStep)
     {
         phase = untilStep;
         counter = nextStep;
+        repeat = {};
+        gateRemaining = 0;
         releaseArp();
     }
 
@@ -232,14 +237,22 @@ public:
 
     void audition(int slice, Settings settings, const Sample* sample, const Slices* slices)
     {
+        const int fade = slice >= 0 && sample
+            ? static_cast<int>(rate * settings.sliceCrossfade * .001) : 0;
+        bool overlap = false;
         for (auto& voice : voices)
-            if (voice.audition)
-                voice.stage = released;
+        {
+            if (!voice.audition || voice.note < 0)
+                continue;
+            overlap |= startSliceFadeOut(voice, fade);
+            voice.stage = released;
+        }
         if (slice >= 0)
         {
             settings.mode = samplerEngine;
             settings.playMode = classic;
-            trigger(60 + slice, 60 + slice, 0.95f, settings, sample, slices, false, slice, true);
+            trigger(60 + slice, 60 + slice, 0.95f, settings, sample, slices, false, slice,
+                    true, 0, 0, overlap ? fade : 0);
         }
     }
 
@@ -248,6 +261,7 @@ public:
         velocities = {};
         keysDown = {};
         pedalDown = false;
+        repeat = {};
         for (auto& voice : voices)
             voice.stage = released;
     }
@@ -265,6 +279,7 @@ public:
                 for (auto& voice : voices)
                     if (!voice.audition && voice.arp != settings.arp)
                         voice.stage = released;
+            repeat = {};
             if (settings.preview != wasPreview)
                 releaseArp();
             if (settings.preview)
@@ -279,6 +294,20 @@ public:
         {
             if (phase <= 0.0)
                 advance(settings, sample, slices);
+            else if (repeat.remaining > 0 && phase <= repeat.nextPhase)
+            {
+                bool held = settings.preview;
+                for (int note = 0; note < 128 && !held; ++note)
+                    held = isHeld(note);
+                if (held)
+                {
+                    sequenceHit(settings, sample, slices);
+                    --repeat.remaining;
+                    repeat.nextPhase -= repeat.interval;
+                }
+                else
+                    repeat.remaining = 0;
+            }
             if (gateRemaining > 0 && --gateRemaining == 0)
                 releaseArp();
             phase -= 1.0;
@@ -392,14 +421,52 @@ private:
     enum Stage { attacking, decaying, sustaining, released };
     struct Voice
     {
+        int transitionIn = 0, fadeOut = 0, fadeLength = 0;
         int note = -1, sourceNote = -1, mode = 0, first = 0, last = 0, direction = 1, slice = -1, sampleTranspose = 0;
         Stage stage = attacking;
         bool arp = false, audition = false;
         float envelope = 0, velocity = 0, pan = 0, noiseMemory = 0;
+        float sampleGain = 0.0f, fadeStart = 0.0f;
         uint32_t noiseSeed = 1;
         double phase = 0, second = 0, sub = 0, position = 0, age = 0, frequency = 0;
         std::array<std::array<float, 2>, 2> filter{};
     };
+
+    struct Repeat
+    {
+        StepSettings control;
+        uint64_t step = 0;
+        int note = 0, source = 0, remaining = 0;
+        float velocity = 0.0f;
+        double nextPhase = 0.0, interval = 0.0;
+    };
+
+    static bool startSliceFadeOut(Voice& voice, int frames)
+    {
+        if (frames <= 0 || voice.mode != samplerEngine || voice.fadeOut > 0
+            || voice.envelope <= .0001f || voice.sampleGain <= 0.0f)
+            return false;
+        voice.fadeOut = voice.fadeLength = frames;
+        voice.fadeStart = voice.sampleGain;
+        return true;
+    }
+
+    void sequenceHit(const Settings& settings, const Sample* sample, const Slices* slices)
+    {
+        const int fade = settings.mode == samplerEngine && sample && slices
+            ? static_cast<int>(std::min(rate * settings.sliceCrossfade * .001, repeat.interval * .45)) : 0;
+        bool overlap = false;
+        for (auto& voice : voices)
+        {
+            if (!voice.arp || voice.note < 0)
+                continue;
+            overlap |= startSliceFadeOut(voice, fade);
+            voice.stage = released;
+        }
+        gateRemaining = std::max(1, static_cast<int>(repeat.interval * settings.gate));
+        play(repeat.note, repeat.source, repeat.velocity, settings, sample, slices, true, repeat.step,
+             repeat.control, overlap ? fade : 0);
+    }
 
     static float saturate(float value) { return value / (1.0f + std::abs(value)); }
 
@@ -452,6 +519,7 @@ private:
 
     void advance(const Settings& settings, const Sample* sample, const Slices* slices)
     {
+        repeat = {};
         std::array<int, 128> keys{};
         int count = 0;
         for (int note = 0; note < 128; ++note)
@@ -486,7 +554,10 @@ private:
         lastNote = lastSlice = -1;
         stepGlitch = random() < settings.glitch * 0.94f;
         holdCounter = 0;
-        if (!settings.pattern[currentStep] || (currentStep != 0 && random() < settings.karma * settings.details[3][0] + settings.over[3] * .15f))
+        const auto control = settings.stepControls[static_cast<size_t>(currentStep)];
+        if (!settings.pattern[currentStep]
+            || (currentStep != 0 && random() < settings.karma * settings.details[3][0] + settings.over[3] * .15f)
+            || (control.chance < 1.0f && random() >= control.chance))
             return;
 
         if (settings.order == 4 && !demo && settings.playMode != chromatic)
@@ -512,20 +583,34 @@ private:
         if (demo && settings.mode == samplerEngine && settings.playMode == classic)
             note = 60 + static_cast<int>(stepIndex % static_cast<uint64_t>(slices ? std::max(1, slices->count) : 1));
         const float velocity = demo || (pinned[key] && velocities[key] == 0.0f) ? 0.83f : velocities[key];
-        play(note, key, velocity * (1.0f - settings.karma * random() * settings.details[3][2]),
-             settings, sample, slices, true, stepIndex);
+        const auto hitVelocity = velocity * (1.0f - settings.karma * random() * settings.details[3][2]);
+        const double interval = phase / control.repeats;
+        repeat = {control, stepIndex, note, key, control.repeats - 1, hitVelocity, phase - interval, interval};
+        sequenceHit(settings, sample, slices);
     }
 
     void play(int note, int sourceNote, float velocity, const Settings& settings, const Sample* sample,
-              const Slices* slices, bool arpVoice, uint64_t step)
+              const Slices* slices, bool arpVoice, uint64_t step, StepSettings control = {}, int fade = 0)
     {
-        note = perfectNote(note, settings.key, settings.scale, settings.perfect);
+        const int original = note;
+        note = perfectNote(note + control.pitch, settings.key, settings.scale, settings.perfect);
         lastNote = note;
         velocity = std::lerp(1.0f, velocity, settings.velocityResponse);
         const int number = slices ? slices->count : 0;
         int slice = -1;
-        if (number > 0 && settings.playMode != classic)
-            slice = static_cast<int>(step % static_cast<uint64_t>(number));
+        if (number > 0)
+        {
+            if (control.slice > 0 && control.slice <= number)
+                slice = control.slice - 1;
+            else if (settings.playMode != classic)
+                slice = static_cast<int>(step % static_cast<uint64_t>(number));
+            else
+            {
+                const int mappedNote = settings.perfect ? perfectNote(original, settings.key, settings.scale, true) : original;
+                slice = ((mappedNote - 60) % number + number) % number;
+            }
+        }
+        const int transpose = settings.playMode == classic ? control.pitch : 0;
         if (settings.playMode == chords)
         {
             const auto voicing = makeChord(note, settings.chord, settings.inversion, settings.key,
@@ -533,14 +618,16 @@ private:
             const float gain = 1.0f / std::sqrt(static_cast<float>(std::max(1, voicing.count)));
             for (int i = 0; i < voicing.count; ++i)
                 trigger(voicing.notes[static_cast<size_t>(i)], sourceNote, velocity * gain, settings,
-                        sample, slices, arpVoice, slice);
+                        sample, slices, arpVoice, slice, false, transpose, control.direction, fade);
             return;
         }
-        trigger(note, sourceNote, velocity, settings, sample, slices, arpVoice, slice);
+        trigger(note, sourceNote, velocity, settings, sample, slices, arpVoice, slice,
+                false, transpose, control.direction, fade);
     }
 
     void trigger(int note, int sourceNote, float velocity, const Settings& settings, const Sample* sample,
-                 const Slices* slices, bool arpVoice, int slice, bool auditionVoice = false)
+                 const Slices* slices, bool arpVoice, int slice, bool auditionVoice = false,
+                 int transpose = 0, int directionOverride = 0, int fade = 0)
     {
         if (settings.mode == samplerEngine && (!sample || !slices || slices->count == 0))
             return;
@@ -570,11 +657,15 @@ private:
             if (slice < 0)
                 slice = ((note - 60) % slices->count + slices->count) % slices->count;
             voice.slice = lastSlice = slice;
-            voice.sampleTranspose = settings.playMode == classic ? 0 : note - settings.sampleRoot;
+            voice.sampleTranspose = settings.playMode == classic ? transpose : note - settings.sampleRoot;
+            voice.transitionIn = voice.fadeLength = fade;
             voice.first = slices->points[slice];
             voice.last = slices->points[slice + 1];
-            voice.direction = ((arpVoice && stepGlitch && random() < settings.glitch * 0.8f)
-                               || (!auditionVoice && random() < settings.karma * settings.details[3][1])) ? -1 : 1;
+            if (directionOverride != 0)
+                voice.direction = directionOverride == 2 ? -1 : 1;
+            else
+                voice.direction = ((arpVoice && stepGlitch && random() < settings.glitch * 0.8f)
+                                   || (!auditionVoice && random() < settings.karma * settings.details[3][1])) ? -1 : 1;
             voice.position = voice.direction > 0 ? voice.first : voice.last - 1;
         }
     }
@@ -599,7 +690,7 @@ private:
         }
         if (voice.stage == sustaining)
             voice.envelope += (s.sustain - voice.envelope) * 0.005f;
-        if (voice.stage == released)
+        if (voice.stage == released && voice.fadeOut == 0)
         {
             voice.envelope *= 1.0f - std::min(1.0f, speed * 8.0f / (s.release + s.soul * 0.24f));
             if (voice.envelope < 0.0001f)
@@ -695,23 +786,56 @@ private:
 
     std::pair<float, float> readSample(Voice& v, const Settings& settings, const Sample* sample) const
     {
-        if (!sample || v.position < v.first || v.position >= v.last)
+        if (!sample)
+            return {};
+        if ((v.position < v.first || v.position >= v.last) && v.fadeOut == 0)
         {
             v.note = -1;
             return {};
         }
-        const auto index = static_cast<int>(v.position);
-        const auto next = std::min(v.last - 1, index + 1);
-        const float fraction = static_cast<float>(v.position - index);
-        const auto& right = sample->right.empty() ? sample->left : sample->right;
-        const double edge = std::min(v.position - v.first + 1.0, v.last - v.position);
-        const float fade = static_cast<float>(std::min(1.0, edge / (sample->rate * 0.002)));
-        v.position += v.direction * sample->rate / rate * std::exp2((settings.tune + settings.fine * 0.01f + pitchBend + v.sampleTranspose) / 12.0);
-        return {std::lerp(sample->left[index], sample->left[next], fraction) * fade,
-                std::lerp(right[index], right[next], fraction) * fade};
+        const auto interpolation = [&](const std::vector<float>& audio, double position)
+        {
+            position = std::clamp(position, static_cast<double>(v.first), static_cast<double>(v.last - 1));
+            const int index = static_cast<int>(position);
+            const auto next = std::min(v.last - 1, index + 1);
+            return std::lerp(audio[index], audio[next], static_cast<float>(position - index));
+        };
+        const auto position = std::clamp(v.position, static_cast<double>(v.first), static_cast<double>(v.last - 1));
+        const double edge = std::min(position - v.first + 1.0, v.last - position);
+        const double step = sample->rate / rate * std::exp2((settings.tune + settings.fine * 0.01f
+                                                           + pitchBend + v.sampleTranspose) / 12.0);
+        const double edgeFade = std::min((v.last - v.first) * 0.5,
+                                         std::max(sample->rate * .002, rate * settings.sliceCrossfade * .001 * step));
+        float gain = static_cast<float>(std::min(1.0, edge / std::max(1.0, edgeFade)));
+        if (v.fadeOut > 0)
+        {
+            gain = v.fadeStart * static_cast<float>(v.fadeOut) / v.fadeLength;
+            if (--v.fadeOut == 0)
+                v.note = -1;
+        }
+        else if (v.transitionIn > 0)
+            gain = std::min(gain, 1.0f - static_cast<float>(v.transitionIn--) / v.fadeLength);
+
+        v.sampleGain = gain;
+        const auto blurDistance = sample->rate * (0.004 + 0.018 * settings.sliceBlur);
+        const auto blurMix = settings.sliceBlur * .65f
+            * static_cast<float>(std::clamp(1.0 - edge / blurDistance, 0.0, 1.0));
+        const auto channel = [&](const std::vector<float>& audio)
+        {
+            const float direct = interpolation(audio, position);
+            if (blurMix <= 0.0f)
+                return direct * gain;
+            const double offset = v.direction * blurDistance;
+            const float softened = .60f * interpolation(audio, position - offset * .25)
+                                 + .40f * interpolation(audio, position - offset * .65);
+            return std::lerp(direct, softened, blurMix) * gain;
+        };
+        v.position += v.direction * step;
+        return {channel(sample->left), channel(sample->right.empty() ? sample->left : sample->right)};
     }
 
     std::array<Voice, 16> voices{};
+    Repeat repeat;
     std::array<float, 128> velocities{};
     std::array<bool, 128> keysDown{}, pinned{};
     float bassLeft = 0.0f, bassRight = 0.0f;
