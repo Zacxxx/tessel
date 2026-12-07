@@ -108,6 +108,20 @@ Editor::Skin::Skin()
     setColour(juce::TooltipWindow::outlineColourId, ink);
 }
 
+juce::Button* Editor::Skin::createDocumentWindowButton(int type)
+{
+    if (type != juce::DocumentWindow::minimiseButton && type != juce::DocumentWindow::closeButton)
+        return LookAndFeel_V4::createDocumentWindowButton(type);
+
+    const bool closing = type == juce::DocumentWindow::closeButton;
+    const auto title = closing ? "Close" : "Minimize";
+    auto button = std::make_unique<juce::TextButton>();
+    button->setTitle(title);
+    button->setTooltip(title);
+    button->getProperties().set("icon", closing ? "close" : "minimize");
+    return button.release();
+}
+
 juce::Font Editor::Skin::getTextButtonFont(juce::TextButton&, int) { return mono(12); }
 juce::Font Editor::Skin::getComboBoxFont(juce::ComboBox&) { return mono(13); }
 
@@ -170,6 +184,13 @@ void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, cons
                 g.drawLine(center.x + x * 2, center.y + y * 5, center.x + x * 6, center.y + y * 5, 1.4f);
                 g.drawLine(center.x + x * 6, center.y + y * 5, center.x + x * 6, center.y + y * 1, 1.4f);
             }
+    }
+    else if (icon == "minimize")
+        g.drawLine(center.x - 6, center.y + 3, center.x + 6, center.y + 3, 1.4f);
+    else if (icon == "close")
+    {
+        g.drawLine(center.x - 4.5f, center.y - 4.5f, center.x + 4.5f, center.y + 4.5f, 1.4f);
+        g.drawLine(center.x - 4.5f, center.y + 4.5f, center.x + 4.5f, center.y - 4.5f, 1.4f);
     }
     else if (icon == "tap")
     {
@@ -363,12 +384,7 @@ Editor::~Editor()
 {
     macroPanel.reset();
     macroPanelContent.reset();
-    if (shortcutWindow != nullptr)
-    {
-        shortcutWindow->removeKeyListener(this);
-        shortcutWindow->removeChildComponent(&windowFullscreen);
-    }
-    windowFullscreen.setLookAndFeel(nullptr);
+    detachWindowControls();
     savePerformancePreferences();
     releaseComputerKeys(true);
     removeKeyListener(this);

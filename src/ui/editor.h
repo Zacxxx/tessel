@@ -32,6 +32,7 @@ private:
     {
     public:
         Skin();
+        juce::Button* createDocumentWindowButton(int) override;
         juce::Font getTextButtonFont(juce::TextButton&, int) override;
         juce::Font getComboBoxFont(juce::ComboBox&) override;
         void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
@@ -116,6 +117,7 @@ private:
     void savePerformancePreferences();
     void showDeviceSettings();
     bool toggleFullscreen();
+    void detachWindowControls();
     void positionFullscreenButton();
     juce::AffineTransform designTransform() const;
     void showPresetMenu();

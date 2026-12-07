@@ -259,7 +259,9 @@ void Editor::setupPerformanceControls()
     higher.onClick = [this] { changeKeyboardOctave(1); };
     presets.onClick = [this] { showPresetMenu(); };
     headerFullscreen.setTooltip("Exit fullscreen (Esc)");
+    windowFullscreen.setTitle("Fullscreen");
     windowFullscreen.setTooltip("Enter fullscreen (F11)");
+    headerFullscreen.setTitle("Exit fullscreen");
     headerFullscreen.onClick = windowFullscreen.onClick = [this] { toggleFullscreen(); };
     panic.setTooltip("Stop all voices, audition, arpeggiation and delay tails");
     panic.onClick = [this] { stopNotes(); };
@@ -306,18 +308,26 @@ void Editor::parentHierarchyChanged()
     if (shortcutWindow.getComponent() == window)
         return;
 
-    if (shortcutWindow != nullptr)
-    {
-        shortcutWindow->removeKeyListener(this);
-        shortcutWindow->removeChildComponent(&windowFullscreen);
-    }
+    detachWindowControls();
     shortcutWindow = window;
-    if (shortcutWindow != nullptr)
+    if (window != nullptr)
     {
-        shortcutWindow->addKeyListener(this);
-        windowFullscreen.setLookAndFeel(&skin);
-        shortcutWindow->addAndMakeVisible(windowFullscreen);
-        windowFullscreen.toFront(false);
+        window->addKeyListener(this);
+        window->setLookAndFeel(&skin);
+        window->addAndMakeVisible(windowFullscreen);
+        positionFullscreenButton();
+    }
+}
+
+void Editor::detachWindowControls()
+{
+    auto* window = shortcutWindow.getComponent();
+    shortcutWindow = nullptr;
+    if (window != nullptr)
+    {
+        window->removeKeyListener(this);
+        window->removeChildComponent(&windowFullscreen);
+        window->setLookAndFeel(nullptr);
     }
 }
 
@@ -331,11 +341,17 @@ void Editor::positionFullscreenButton()
     if (close == nullptr || minimise == nullptr)
         return;
 
-    const auto closeBounds = close->getBounds();
-    const auto gap = closeBounds.getWidth() + 3;
-    auto fullscreenBounds = closeBounds.translated(-gap, 0).reduced(3, 2);
-    windowFullscreen.setBounds(fullscreenBounds);
-    minimise->setBounds(closeBounds.translated(-2 * gap, 0));
+    const int height = window->getTitleBarHeight();
+    if (height < 8)
+        return;
+    const auto frame = window->getBorderThickness();
+    const int width = height + 4;
+    constexpr int gap = 4;
+    const juce::Rectangle<int> button(window->getWidth() - frame.getRight() - width - gap,
+                                      frame.getTop() + 2, width, height - 4);
+    minimise->setBounds(button.translated(-2 * (width + gap), 0));
+    windowFullscreen.setBounds(button.translated(-(width + gap), 0));
+    close->setBounds(button);
 }
 
 bool Editor::toggleFullscreen()
