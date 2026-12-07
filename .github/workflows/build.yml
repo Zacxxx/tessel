@@ -83,16 +83,20 @@ jobs:
         env:
             GH_TOKEN: ${{ github.token }}
         steps:
+            - uses: actions/checkout@v4
             - uses: actions/download-artifact@v4
               with:
                   pattern: Tessel-*
                   path: packages
                   merge-multiple: true
-            - name: Create draft with all three platform packages
+            - name: Create draft with platform packages, samples, and checksums
               run: |
                   if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
                       echo "Release already exists. Leaving its assets as published."
                       exit 0
                   fi
-                  gh release create "$GITHUB_REF_NAME" packages/Tessel-*.zip \
+                  version="${GITHUB_REF_NAME#v}"
+                  (cd assets && zip -q "../packages/Tessel-$version-samples.zip" samples/tesselate-me.wav)
+                  (cd packages && sha256sum Tessel-*.zip > "Tessel-$version-SHA256SUMS.txt")
+                  gh release create "$GITHUB_REF_NAME" packages/Tessel-*.zip "packages/Tessel-$version-SHA256SUMS.txt" \
                       --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes

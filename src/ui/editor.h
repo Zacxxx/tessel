@@ -70,6 +70,7 @@ private:
     void restartStandaloneAfterUpdate();
     juce::File updateTarget() const;
     void importSample(const juce::File&);
+    void queueSampleImport(juce::String name, std::function<Processor::SampleImport()> read);
     void bindExtendedKnob(size_t);
     void showMacroDetails(size_t);
     void showConfigMenu();

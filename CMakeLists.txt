@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Tessel VERSION 0.5.0 LANGUAGES C CXX)
+project(Tessel VERSION 0.5.1 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
@@ -22,7 +22,7 @@ juce_add_plugin(Tessel
     NEEDS_MIDI_INPUT TRUE
     VST3_CATEGORIES Instrument Synth Sampler)
 juce_generate_juce_header(Tessel)
-juce_add_binary_data(TesselArt HEADER_NAME TesselArt.h NAMESPACE tessel_art SOURCES assets/tessel.png)
+juce_add_binary_data(TesselArt HEADER_NAME TesselArt.h NAMESPACE tessel_art SOURCES assets/tessel.png assets/samples/tesselate-me.wav)
 target_sources(Tessel PRIVATE src/audio/processor.cpp src/ui/editor.cpp src/ui/editor_tools.cpp src/ui/editor_updates.cpp src/update/releases.cpp)
 target_compile_features(Tessel PUBLIC cxx_std_20)
 target_compile_definitions(Tessel PUBLIC

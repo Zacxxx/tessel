@@ -1,5 +1,6 @@
 #include "processor.h"
 #include "../ui/editor.h"
+#include <TesselArt.h>
 
 namespace tessel
 {
@@ -488,10 +489,21 @@ Processor::SampleImport Processor::readSampleFile(const juce::File& file)
     return {juce::Result::ok(), std::move(next)};
 }
 
+Processor::SampleImport Processor::readBundledSample()
+{
+    auto sample = decode(juce::MemoryBlock(tessel_art::tesselateme_wav,
+                                          tessel_art::tesselateme_wavSize), bundledSampleName);
+    if (!sample)
+        return {juce::Result::fail("Could not decode the bundled sample"), {}};
+    return {juce::Result::ok(), std::move(sample), true};
+}
+
 juce::Result Processor::acceptSample(SampleImport next)
 {
     if (next.status.wasOk() && next.sample)
     {
+        if (next.useGridIfUnsegmented && next.sample->maps[static_cast<size_t>(selectedMap())].count < 2)
+            setValue("slice", 3);
         replaceSample(std::move(next.sample));
         setValue("mode", samplerEngine);
     }

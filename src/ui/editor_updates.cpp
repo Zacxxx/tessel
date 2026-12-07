@@ -16,22 +16,6 @@ juce::File autoUpdatePreference()
         .getChildFile("Tessel/disable-automatic-updates");
 }
 
-juce::File samplePack()
-{
-    const auto portable = juce::File::getSpecialLocation(juce::File::currentApplicationFile)
-                              .getParentDirectory().getParentDirectory()
-                              .getChildFile("samples/tesselate-me.wav");
-#if JUCE_LINUX
-    if (portable.existsAsFile())
-        return portable;
-    const auto installed = home().getChildFile(".local/share/Tessel/samples/tesselate-me.wav");
-    return installed.existsAsFile() ? installed
-        : home().getChildFile(".local/share/Tessel/samples/ooohahh.wav");
-#else
-    return portable;
-#endif
-}
-
 void message(juce::Component* parent, const juce::String& text)
 {
     juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Tessel Updates", text, "OK", parent);
@@ -41,19 +25,19 @@ void message(juce::Component* parent, const juce::String& text)
 void Editor::showSamples()
 {
     juce::PopupMenu menu;
+    menu.addSectionHeader("Bundled Samples");
     menu.addItem(1, "Pocket Relay / Demo loop");
-    const auto packed = samplePack();
-    if (packed.existsAsFile())
-        menu.addItem(2, "tesselate-me.wav");
+    menu.addItem(2, Processor::bundledSampleName);
+    menu.setLookAndFeel(&skin);
     menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&demo),
-                       [editor = juce::Component::SafePointer<Editor>(this), packed](int selected)
+                       [editor = juce::Component::SafePointer<Editor>(this)](int selected)
     {
         if (!editor)
             return;
         if (selected == 1)
             editor->handleLoad(editor->processor.loadDemoSample());
         else if (selected == 2)
-            editor->importSample(packed);
+            editor->queueSampleImport(Processor::bundledSampleName, Processor::readBundledSample);
     });
 }
 

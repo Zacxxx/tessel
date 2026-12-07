@@ -71,14 +71,14 @@ JUCE est disponible sous double licence AGPLv3 ou commerciale. Consulter les con
 
 Tessel is licensed under GNU AGPL version 3. See [LICENSE](LICENSE). The release includes the JUCE license notice and this repository provides the corresponding Tessel source for the Linux build.
 
-## Mises à jour et banque locale
+## Mises à jour et samples inclus
 
 - **Config → Updates** vérifie les releases stables à l’ouverture, puis environ une fois par heure quand l’éditeur reste ouvert. Le menu permet aussi de vérifier immédiatement ou d’ouvrir les notes de version GitHub.
 - Sous Linux x86-64, **Automatic updates** est activé pour les installations utilisateur dans `~/.vst3/Tessel.vst3` et `~/.local/bin/tessel`. L’option peut être décochée dans le menu. Le format ouvert télécharge, vérifie et installe sa mise à jour en arrière-plan. Tessel garde une copie dans le dossier caché `.tessel-backups` à côté de l’installation.
 - En autonome, **Restart Tessel** sauvegarde la session et relance l’application. Avec l’installation automatique désactivée, **Install and relaunch Tessel** fait les deux en un clic. Le VST3 installé prend effet au prochain lancement du DAW.
 - Sur Windows, macOS et pour les installations portables, **Download verified package** vérifie le SHA-256 publié par GitHub et récupère le ZIP correspondant. Ferme l’hôte avant de remplacer les binaires. Une release ancienne ou sans ZIP vérifiable reste accessible depuis la page GitHub.
-- Le menu **Samples** affiche le loop de démonstration et la banque privée si `samples/tesselate-me.wav` est à côté du dossier `Standalone` dans le pack, ou si le fichier Linux est installé dans `~/.local/share/Tessel/samples/`.
-- La CI prépare les ZIP sur chaque plateforme. Pour une release, créer le tag `vX.Y.Z` sur un commit dont la version CMake correspond. Le workflow prépare un brouillon GitHub avec les trois ZIP. La notification devient active une fois ce brouillon publié comme release stable.
+- **Samples → Bundled Samples** contient **Pocket Relay** et **tesselate-me.wav** en autonome et en VST3. Choisis un sample et clique sur **Play** pour essayer le séquenceur. Le WAV de *tesselate-me* est aussi proposé séparément avec chaque release.
+- La CI prépare les ZIP sur chaque plateforme. Pour une release, créer le tag `vX.Y.Z` sur un commit dont la version CMake correspond. Le workflow prépare un brouillon GitHub avec les trois ZIP de plateforme, le pack de samples et les sommes SHA-256. La notification devient active une fois ce brouillon publié comme release stable.
 
 ## Version suivante
 

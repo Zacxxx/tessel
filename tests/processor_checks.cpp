@@ -23,6 +23,19 @@ public:
 int main()
 {
     juce::ScopedJuceInitialiser_GUI initialise;
+    {
+        tessel::Processor bundled;
+        if (bundled.acceptSample(tessel::Processor::readBundledSample()).failed())
+            return 2;
+        const auto view = bundled.sampleView();
+        if (view.name != "tesselate-me.wav" || view.length != 535814 || view.slices.count != 16
+            || bundled.value("mode") != tessel::samplerEngine)
+        {
+            std::cerr << "Bundled sample should load in CUT with a playable slice grid\n";
+            return 2;
+        }
+    }
+
     tessel::Processor first;
     if (first.loadDemoSample().failed())
         return 1;

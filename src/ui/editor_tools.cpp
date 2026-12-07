@@ -95,15 +95,20 @@ void Editor::drawBurn(juce::Graphics& g, float heat) const
 
 void Editor::importSample(const juce::File& file)
 {
+    queueSampleImport(file.getFileName(), [file] { return Processor::readSampleFile(file); });
+}
+
+void Editor::queueSampleImport(juce::String name, std::function<Processor::SampleImport()> read)
+{
     if (loadingSample)
         return;
     loadingSample = true;
-    feedback = "Reading and slicing " + file.getFileName();
+    feedback = "Reading and slicing " + name;
     open.setEnabled(false);
     demo.setEnabled(false);
-    imports.addJob([file, editor = juce::Component::SafePointer<Editor>(this)]
+    imports.addJob([read = std::move(read), editor = juce::Component::SafePointer<Editor>(this)]
     {
-        auto prepared = Processor::readSampleFile(file);
+        auto prepared = read();
         juce::MessageManager::callAsync([editor, prepared = std::move(prepared)]() mutable
         {
             if (editor)

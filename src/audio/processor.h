@@ -55,10 +55,13 @@ public:
     {
         juce::Result status;
         std::shared_ptr<Asset> sample;
+        bool useGridIfUnsegmented = false;
     };
     static constexpr int maxFileSize = 192 * 1024 * 1024;
     static constexpr int maxStateSize = maxFileSize + 1024 * 1024;
     static SampleImport readSampleFile(const juce::File&);
+    static SampleImport readBundledSample();
+    static constexpr auto bundledSampleName = "tesselate-me.wav";
     juce::Result acceptSample(SampleImport);
     juce::Result loadSample(const juce::File&);
     juce::Result loadDemoSample();
