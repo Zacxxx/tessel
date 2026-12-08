@@ -111,7 +111,10 @@ struct Settings
     int mode = 0, order = 0, octave = 2, steps = 16;
     int playMode = classic, filter = lowPass, sampleRoot = 60, key = 0, scale = 0;
     int chord = 0, inversion = 0;
-    bool perfect = false;
+    bool perfect = false, legato = false, glideAlways = false;
+    bool granularGlitch = false, smearBlur = false;
+    int voiceLimit = 16;
+    float glide = 0.0f;
     float velocityResponse = 1.0f, sliceCrossfade = 0.0f, sliceBlur = 0.0f;
     std::array<StepSettings, 16> stepControls{};
     std::array<std::array<float, 3>, 8> details = defaultMacroControls;
@@ -136,13 +139,17 @@ public:
         memoryLeft.assign(static_cast<size_t>(rate * 3.0) + 2, 0.0f);
         memoryRight = memoryLeft;
         delayLeft = delayRight = outputLevel = 0.0f;
-        write = 0;
+        grainLeft.assign(static_cast<size_t>(rate * .25) + 2, 0.0f);
+        grainRight = grainLeft;
+        write = grainWrite = 0;
         reset();
     }
 
     void reset()
     {
         voices = {};
+        lastMonoFrequency = 0;
+        grainPhase = 0;
         velocities = {};
         keysDown = {};
         pinned = {};
@@ -225,11 +232,17 @@ public:
         if (settings.arp && settings.latch && !pedalDown
             && std::none_of(keysDown.begin(), keysDown.end(), [](bool down) { return down; }))
             velocities = {};
+        const bool overlapping = !settings.arp && settings.voiceLimit == 1
+            && std::any_of(keysDown.begin(), keysDown.end(), [](bool down) { return down; });
         keysDown[note] = true;
         keyOrder[note] = pressCount++;
         velocities[note] = velocity;
         if (!settings.arp)
+        {
+            if (settings.voiceLimit == 1 && overlapping && retargetMono(note, velocity, settings))
+                return;
             play(note, note, velocity, settings, sample, slices, false, 0);
+        }
     }
 
     void noteOff(int note, const Settings& settings)
@@ -237,6 +250,18 @@ public:
         if (note < 0 || note >= 128)
             return;
         keysDown[note] = false;
+        if (!settings.arp && settings.voiceLimit == 1 && voices[0].sourceNote == note)
+        {
+            int newest = -1;
+            for (int candidate = 0; candidate < 128; ++candidate)
+                if (keysDown[candidate] && (newest < 0 || keyOrder[candidate] > keyOrder[newest]))
+                    newest = candidate;
+            if (newest >= 0 && retargetMono(newest, velocities[newest], settings))
+            {
+                velocities[note] = 0.0f;
+                return;
+            }
+        }
         if (!pedalDown && !(settings.arp && settings.latch))
             releaseKey(note);
     }
@@ -256,6 +281,8 @@ public:
         reset();
         std::fill(memoryLeft.begin(), memoryLeft.end(), 0.0f);
         std::fill(memoryRight.begin(), memoryRight.end(), 0.0f);
+        std::fill(grainLeft.begin(), grainLeft.end(), 0.0f);
+        std::fill(grainRight.begin(), grainRight.end(), 0.0f);
         delayLeft = delayRight = outputLevel = 0.0f;
     }
 
@@ -357,6 +384,8 @@ public:
         }
         for (auto& voice : voices)
         {
+            if (!voice.audition && &voice >= voices.data() + settings.voiceLimit)
+                voice.stage = released;
             if (voice.note < 0)
                 continue;
             envelope(voice, settings);
@@ -374,9 +403,10 @@ public:
 
         bassLeft += (left - bassLeft) * static_cast<float>(std::min(1.0, 2.0 * std::numbers::pi * 160.0 / rate));
         bassRight += (right - bassRight) * static_cast<float>(std::min(1.0, 2.0 * std::numbers::pi * 160.0 / rate));
+        const auto grains = granularFrame(left, right, settings);
         if (settings.glitch > 0.02f && (currentStep < 0 || stepGlitch))
         {
-            if (--holdCounter <= 0)
+            if (!settings.granularGlitch && --holdCounter <= 0)
             {
                 holdCounter = 1 + static_cast<int>(settings.glitch * settings.glitch * settings.details[5][1]);
                 const auto levels = 512.0f - 498.0f * settings.glitch;
@@ -386,8 +416,10 @@ public:
             const float repeat = currentStep >= 0 ? std::max(0.0f, settings.glitch - 0.27f) : 0.0f;
             const double mod = std::fmod(std::max(0.0, phase), std::max(24.0, stepLength / settings.details[5][2]));
             const float cut = mod < stepLength * repeat * 0.09 ? 0.16f : 1.0f;
-            left = cut * std::lerp(left, heldLeft, settings.glitch * 0.88f);
-            right = cut * std::lerp(right, heldRight, settings.glitch * 0.88f);
+            const auto [wetL, wetR] = settings.granularGlitch ? grains : std::pair{heldLeft, heldRight};
+            const float wet = settings.glitch * 0.88f;
+            left = cut * std::lerp(left, wetL, wet);
+            right = cut * std::lerp(right, wetR, wet);
             const float bassMix = settings.details[5][0] * settings.glitch;
             left = std::lerp(left, left * .72f + bassLeft * .55f, bassMix);
             right = std::lerp(right, right * .72f + bassRight * .55f, bassMix);
@@ -431,6 +463,20 @@ public:
                            * 0.071f;
             diffuseRight += (read(memoryRight, 0.043 * settings.details[7][2]) + read(memoryLeft, 0.097 * settings.details[7][2]) - diffuseRight)
                             * 0.069f;
+            if (settings.smearBlur && settings.blur > .001f)
+            {
+                const double spread = .4 + 1.6 * settings.blur;
+                const float smearL = .37f * read(memoryLeft, .016 * spread)
+                                   + .31f * read(memoryRight, .047 * spread)
+                                   + .21f * read(memoryLeft, .092 * spread)
+                                   + .11f * read(memoryRight, .147 * spread);
+                const float smearR = .37f * read(memoryRight, .021 * spread)
+                                   + .31f * read(memoryLeft, .056 * spread)
+                                   + .21f * read(memoryRight, .112 * spread)
+                                   + .11f * read(memoryLeft, .168 * spread);
+                diffuseLeft = std::lerp(diffuseLeft, smearL * 3.2f, .8f);
+                diffuseRight = std::lerp(diffuseRight, smearR * 3.2f, .8f);
+            }
             const float feedback = std::min(.82f, settings.ether * settings.details[6][1] + settings.over[6] * .10f);
             memoryLeft[write] = left + delayLeft * feedback;
             memoryRight[write] = right + delayRight * feedback;
@@ -454,7 +500,8 @@ private:
         float sampleGain = 0.0f, fadeStart = 0.0f;
         uint64_t trigger = 0;
         uint32_t noiseSeed = 1;
-        double phase = 0, second = 0, sub = 0, position = 0, age = 0, frequency = 0;
+        double phase = 0, second = 0, sub = 0, position = 0, age = 0;
+        double frequency = 0, targetFrequency = 0, glideCoefficient = 1;
         std::array<std::array<float, 2>, 2> filter{};
     };
 
@@ -466,6 +513,60 @@ private:
         float velocity = 0.0f;
         double nextPhase = 0.0, interval = 0.0;
     };
+
+    void setPitch(Voice& voice, int note, double glide)
+    {
+        voice.targetFrequency = 440.0 * std::exp2((note - 69) / 12.0);
+        voice.glideCoefficient = glide > 0 ? 1.0 - std::exp(-4.60517 / (glide * rate)) : 1.0;
+        if (glide <= 0 || voice.frequency <= 0)
+            voice.frequency = voice.targetFrequency;
+        lastMonoFrequency = voice.targetFrequency;
+    }
+
+    bool retargetMono(int note, float velocity, const Settings& settings)
+    {
+        auto& voice = voices[0];
+        if (!settings.legato || settings.mode == samplerEngine || settings.playMode == chords
+            || voice.note < 0 || voice.stage == released || voice.mode != settings.mode || voice.audition || voice.arp)
+            return false;
+        voice.sourceNote = note;
+        voice.note = perfectNote(note, settings.key, settings.scale, settings.perfect);
+        voice.trigger = ++triggerCount;
+        voice.velocity = std::lerp(1.0f, velocity, settings.velocityResponse);
+        setPitch(voice, voice.note, settings.glide);
+        return true;
+    }
+
+    std::pair<float, float> granularFrame(float left, float right, const Settings& settings)
+    {
+        if (grainLeft.empty())
+            return {left, right};
+        const auto size = grainLeft.size();
+        grainLeft[grainWrite] = left;
+        grainRight[grainWrite] = right;
+        float granularLeft = left, granularRight = right;
+        if (settings.granularGlitch && settings.glitch > .02f)
+        {
+            const double seconds = std::clamp(.19 / std::sqrt(settings.details[5][1]), .009, .08);
+            const double length = seconds * rate;
+            const double phaseB = grainPhase < .5 ? grainPhase + .5 : grainPhase - .5;
+            const auto fade = std::sin(std::numbers::pi * grainPhase);
+            const auto window = static_cast<float>(fade * fade);
+            const auto read = [&](const std::vector<float>& data, double position, double offset)
+            {
+                const auto delay = std::clamp(2.0 + length * (offset + position), 1.0, static_cast<double>(size - 2));
+                const auto frames = static_cast<size_t>(delay);
+                const auto index = (grainWrite + size - frames) % size;
+                return std::lerp(data[index], data[(index + size - 1) % size], static_cast<float>(delay - frames));
+            };
+            granularLeft = std::lerp(read(grainLeft, phaseB, .31), read(grainLeft, grainPhase, .14), window);
+            granularRight = std::lerp(read(grainRight, phaseB, .14), read(grainRight, grainPhase, .31), window);
+            grainPhase += (.42 + settings.glitch * 1.33) / length;
+            grainPhase -= std::floor(grainPhase);
+        }
+        grainWrite = (grainWrite + 1) % size;
+        return {granularLeft, granularRight};
+    }
 
     static bool startSliceFadeOut(Voice& voice, int frames)
     {
@@ -658,7 +759,7 @@ private:
     {
         if (settings.mode == samplerEngine && (!sample || !slices || slices->count == 0))
             return;
-        auto found = std::min_element(voices.begin(), voices.end(), [](const Voice& a, const Voice& b)
+        auto found = std::min_element(voices.begin(), auditionVoice ? voices.end() : voices.begin() + settings.voiceLimit, [](const Voice& a, const Voice& b)
         {
             const auto priority = [](const Voice& voice)
             {
@@ -669,6 +770,8 @@ private:
             return priority(a) < priority(b);
         });
         auto& voice = *found;
+        const bool overlapping = voice.note >= 0 && voice.stage != released && !voice.audition;
+        const double previousFrequency = voice.frequency;
         voice = {};
         voice.note = note;
         voice.trigger = ++triggerCount;
@@ -678,7 +781,14 @@ private:
         voice.audition = auditionVoice;
         voice.velocity = velocity;
         voice.pan = (2.0f * random() - 1.0f) * (0.16f + settings.details[2][0] * settings.soul + settings.over[2] * .24f);
-        voice.frequency = 440.0 * std::exp2((note - 69) / 12.0);
+        const bool glide = settings.voiceLimit == 1 && !auditionVoice && settings.mode != samplerEngine
+            && (overlapping || settings.glideAlways);
+        if (glide)
+            voice.frequency = overlapping ? previousFrequency : lastMonoFrequency;
+        const auto priorMono = lastMonoFrequency;
+        setPitch(voice, note, glide ? settings.glide : 0.0);
+        if (auditionVoice || settings.mode == samplerEngine || settings.voiceLimit != 1)
+            lastMonoFrequency = priorMono;
         voice.noiseSeed = randomState ^ (static_cast<uint32_t>(note) + 1u);
         if (settings.mode == samplerEngine)
         {
@@ -728,6 +838,7 @@ private:
 
     std::pair<float, float> oscillator(Voice& voice, const Settings& s) const
     {
+        voice.frequency += (voice.targetFrequency - voice.frequency) * voice.glideCoefficient;
         const auto hz = std::min(rate * 0.36, voice.frequency * std::exp2((s.tune + s.fine * 0.01f + pitchBend) / 12.0)
             * (1.0 + (0.01 * s.details[2][1] * s.soul + .004 * s.over[2] + 0.012 * modWheel) * std::sin(tau * voice.age * s.details[2][2])));
         const auto delta = hz / rate;
@@ -793,7 +904,7 @@ private:
             left = static_cast<float>(0.62 * carrier + 0.42 * sine * mod);
             right = static_cast<float>(0.62 * carrier - 0.42 * sine * mod);
         }
-        else
+        else if (voice.mode == 6)
         {
             voice.noiseSeed = voice.noiseSeed * 1664525u + 1013904223u;
             const float noise = static_cast<float>(voice.noiseSeed >> 8) * (1.0f / 8388608.0f) - 1.0f;
@@ -803,10 +914,41 @@ private:
             left = reed + breath * sine;
             right = reed - breath * sine * (0.65f + 0.30f * s.soul);
         }
+        else
+        {
+            const auto wave = [](double phase) { return static_cast<float>(std::sin(tau * phase)); };
+            const float shifted = wave(voice.second);
+            const float drift = wave(voice.age * .43);
+            switch (voice.mode)
+            {
+                case 7:
+                    left = .53f * sine + .33f * shifted + .14f * wave(2 * voice.phase + .17 * drift);
+                    right = .50f * shifted + .32f * sine + .18f * wave(2 * voice.second - .13 * drift);
+                    break;
+                case 8:
+                    left = wave(voice.phase + .14 * shifted) * .68f + .23f * wave(3 * voice.phase) + .09f * drift * shifted;
+                    right = wave(voice.second - .13 * sine) * .66f + .19f * wave(3 * voice.second + .13) + .10f * drift * sine;
+                    break;
+                case 9:
+                    left = .74f * sine + .24f * shifted * static_cast<float>(std::exp(-voice.age * 3.5));
+                    right = .72f * sine + .24f * wave(voice.second + .07 * drift) * static_cast<float>(std::exp(-voice.age * 3.2));
+                    break;
+                case 10:
+                {
+                    const auto shimmer = static_cast<float>(std::exp(-voice.age * 2.8));
+                    left = .64f * sine + .36f * shimmer * wave(voice.phase + .33 * shifted);
+                    right = .64f * sine + .36f * shimmer * wave(voice.phase - .30 * shifted);
+                    break;
+                }
+                default:
+                    left = right = .69f * sine + .25f * sub + .06f * wave(3 * voice.phase);
+                    break;
+            }
+        }
         const auto wrap = [](double x) { return x - std::floor(x); };
         voice.phase = wrap(voice.phase + delta);
         voice.sub = wrap(voice.sub + delta * 0.5);
-        const std::array ratios{1.003 + s.soul * 0.009, 2.0, 2.013, 1.0, 1.002 + s.soul * 0.011, 1.498, 2.0};
+        const std::array ratios{1.003 + s.soul * 0.009, 2.0, 2.013, 1.0, 1.002 + s.soul * 0.011, 1.498, 2.0, 1.005 + s.soul * .019, 1.009, 2.002, 2.765, 1.0};
         voice.second = wrap(voice.second + std::min(0.45, delta * ratios[voice.mode]));
         voice.age += 1.0 / rate;
         return {left + sub * (s.body * s.details[0][0] + s.over[0] * .26f), right + sub * (s.body * s.details[0][0] + s.over[0] * .26f)};
@@ -868,8 +1010,9 @@ private:
     std::array<bool, 128> keysDown{}, pinned{};
     float bassLeft = 0.0f, bassRight = 0.0f;
     std::array<uint64_t, 128> keyOrder{};
-    std::vector<float> memoryLeft, memoryRight;
-    size_t write = 0;
+    std::vector<float> memoryLeft, memoryRight, grainLeft, grainRight;
+    size_t write = 0, grainWrite = 0;
+    double grainPhase = 0, lastMonoFrequency = 0;
     double rate = 48000, phase = 0, stepLength = 4000;
     uint64_t counter = 0, pressCount = 0, triggerCount = 0;
     bool cycleStart = false;

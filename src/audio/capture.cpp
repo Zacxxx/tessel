@@ -10,20 +10,20 @@ constexpr int ticksPerQuarter = 960;
 constexpr size_t maxEvents = 131072, maxTempos = 65536;
 }
 
-PerformanceCapture::Take::Take(Mode captureMode, double rate)
-    : audio(2, static_cast<int>(std::ceil(rate * maxSeconds))), mode(captureMode)
+PerformanceCapture::Take::Take(Mode captureMode, double rate, int cycles)
+    : audio(2, static_cast<int>(std::ceil(rate * maxSeconds))), mode(captureMode), cyclesRemaining(std::clamp(cycles, 1, maxCycles))
 {
     audio.clear();
     events.reserve(maxEvents);
     tempos.reserve(maxTempos);
 }
 
-bool PerformanceCapture::arm(Mode mode)
+bool PerformanceCapture::arm(Mode mode, int cycles)
 {
     const double rate = deviceRate.load(std::memory_order_relaxed);
     if (state() != State::idle || !std::isfinite(rate) || rate <= 0.0 || rate > 384000.0)
         return false;
-    take.reset(new Take(mode, rate));
+    take.reset(new Take(mode, rate, cycles));
     status.store(State::armed, std::memory_order_release);
     return true;
 }
@@ -84,7 +84,7 @@ bool PerformanceCapture::record(const Engine& engine, float left, float right, i
         take->sampleRate = rate;
         take->numChannels = numChannels;
     }
-    else if ((take->mode == Mode::cycle && engine.beginsCycle())
+    else if ((take->mode == Mode::cycle && engine.beginsCycle() && --take->cyclesRemaining == 0)
              || take->sampleRate != rate || take->numChannels != numChannels)
     {
         finish();

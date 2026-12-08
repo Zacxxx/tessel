@@ -99,12 +99,6 @@ void Editor::showStepDetails(int step)
         std::unique_ptr<SliderAttachment> pitchAttachment, probabilityAttachment, repeatsAttachment;
     };
 
-    macroPanel.reset();
-    macroPanelContent = std::make_unique<Panel>(processor, step);
-    auto& anchor = steps[static_cast<size_t>(step)];
-    macroPanel = std::make_unique<juce::CallOutBox>(*macroPanelContent,
-        getLocalArea(&anchor, anchor.getLocalBounds()), this);
-    macroPanel->setVisible(true);
-    macroPanel->enterModalState(true);
+    openSettingsPanel(std::make_unique<Panel>(processor, step), steps[static_cast<size_t>(step)]);
 }
 }

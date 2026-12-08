@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Tessel VERSION 0.7.3 LANGUAGES C CXX)
+project(Tessel VERSION 0.8.0 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(JUCE

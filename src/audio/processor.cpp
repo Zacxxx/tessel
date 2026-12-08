@@ -19,7 +19,8 @@ Processor::Processor()
                            "swing", "gate", "attack", "decay", "sustain", "release", "cutoff",
                            "playmode", "cycle", "key", "scale", "perfect", "chord", "inversion", "sample_root", "filter", "burn",
                            "resonance", "tune", "fine", "level", "body", "mind", "soul", "karma",
-                           "color", "glitch", "ether", "blur", "manual_slices", "slice_snap", "slice_xfade", "slice_blur"})
+                           "color", "glitch", "ether", "blur", "manual_slices", "slice_snap", "slice_xfade", "slice_blur", "voices", "legato", "glide", "glide_always",
+                           "glitch_style", "blur_style"})
         cachedValues.emplace(id, parameters.getRawParameterValue(id));
     for (int i = 0; i < 16; ++i)
     {
@@ -48,7 +49,10 @@ void Processor::togglePinnedNote(int note)
     if (note >= 0 && note < 128 && value("arp") > 0.5f)
     {
         auto& pinned = pinnedNotes[static_cast<size_t>(note)];
-        pinned.store(!pinned.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        const bool enabled = !pinned.load(std::memory_order_relaxed);
+        pinned.store(enabled, std::memory_order_relaxed);
+        if (enabled && value("latch") < 0.5f)
+            setValue("latch", 1.0f);
     }
 }
 
@@ -136,7 +140,8 @@ Processor::State::ParameterLayout Processor::layout()
         result.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{id, 1}, label, initial));
     };
     choice("mode", "Engine", {"DUNE / Analog", "WIRE / FM", "REED / Pluck", "CUT / Sampler",
-                            "HALO / Additive", "PRISM / Ring Mod", "MIST / Breath"}, 0);
+                            "HALO / Additive", "PRISM / Ring Mod", "MIST / Breath", "VEIL / Cloud Pad",
+                            "CHERUB / Choir", "HUSH / Tape Keys", "GLASS / Bell", "DUSK / Sub"}, 0);
     toggle("arp", "Arpeggiator", true);
     toggle("latch", "Arp latch", false);
     toggle("sync", "Host sync", true);
@@ -216,6 +221,12 @@ Processor::State::ParameterLayout Processor::layout()
         result.add(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID{stepControlId(i, 4), 2}, label + " repeats", 1, 8, 1));
     }
+    floating("voices", "Voice limit", 1, 16, 16, 1);
+    toggle("legato", "Legato", false);
+    floating("glide", "Glide time", 0, 0.8f, 0, 0.001f, 0.45f);
+    toggle("glide_always", "Glide between detached notes", false);
+    choice("glitch_style", "Glitch mode", {"Granular", "Legacy bitcrush"}, 0);
+    choice("blur_style", "Blur mode", {"Diffuse", "Smear"}, 0);
     return result;
 }
 
@@ -257,6 +268,12 @@ Settings Processor::settings() const
     s.playMode = static_cast<int>(value("playmode"));
     s.steps = cycleLengths[static_cast<size_t>(value("cycle"))];
     s.filter = static_cast<int>(value("filter"));
+    s.voiceLimit = static_cast<int>(value("voices"));
+    s.legato = value("legato") > .5f;
+    s.glide = value("glide");
+    s.glideAlways = value("glide_always") > .5f;
+    s.granularGlitch = value("glitch_style") < .5f;
+    s.smearBlur = value("blur_style") > .5f;
     s.perfect = value("perfect") > 0.5f;
     s.key = static_cast<int>(value("key"));
     s.scale = static_cast<int>(value("scale"));
@@ -344,7 +361,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
         s.steps = std::clamp(juce::roundToInt(4.0 / s.division), 1, 16);
 
     bool playing = false;
-    if (value("sync") > 0.5f && !s.preview)
+    if (value("sync") > 0.5f)
         if (auto* playHead = getPlayHead())
             if (const auto position = playHead->getPosition())
             {
@@ -357,7 +374,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
                         s.steps = std::clamp(static_cast<int>(std::ceil(beats / s.division - 0.00001)), 1, 16);
                     }
                 if (const auto ppq = position->getPpqPosition();
-                    position->getIsPlaying() && ppq && std::isfinite(*ppq) && s.arp)
+                    !s.preview && position->getIsPlaying() && ppq && std::isfinite(*ppq) && s.arp)
                 {
                     playing = s.clock = true;
                     const auto barStart = position->getPpqPositionOfLastBarStart();
@@ -380,6 +397,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
     if (hostPlaying && !playing)
         engine.sync(0.0, 0);
     hostPlaying = playing;
+    effectiveTempo.store(static_cast<float>(s.bpm), std::memory_order_relaxed);
     patternSteps.store(s.steps, std::memory_order_relaxed);
 
     std::unique_lock lock(sampleMutex, std::try_to_lock);
@@ -792,7 +810,8 @@ bool Processor::restoreState(const void* data, int length)
             continue;
         juce::ValueTree defaults("PARAM");
         defaults.setProperty("id", id, nullptr);
-        defaults.setProperty("value", parameter.convertFrom0to1(parameter.getDefaultValue()), nullptr);
+        const float initial = id == "glitch_style" ? 1.0f : parameter.convertFrom0to1(parameter.getDefaultValue());
+        defaults.setProperty("value", initial, nullptr);
         state.addChild(defaults, -1, nullptr);
     }
     state.removeProperty("audio", nullptr);

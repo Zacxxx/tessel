@@ -17,9 +17,9 @@ void Editor::bindExtendedKnob(size_t index)
     auto& over = *processor.parameters.getParameter(index == 5 ? "burn" : juce::String(Processor::macroIds[index]) + "_over");
     knob.getProperties().set("macro", true);
     knob.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    knob.setRange(0.0, 1.5, 0.01);
+    knob.setRange(0.0, 2.0, 0.01);
     knob.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-    knob.setMouseDragSensitivity(190);
+    knob.setMouseDragSensitivity(320);
     knob.setDoubleClickReturnValue(true, base.convertFrom0to1(base.getDefaultValue()));
     knob.setTitle(base.getName(32));
     knob.setTooltip(base.getName(32) + " / Go past 100% for extra intensity");
@@ -29,7 +29,7 @@ void Editor::bindExtendedKnob(size_t index)
     const auto refresh = [&knob, &state]
     {
         if (!state.writing)
-            knob.setValue(state.over > 0.0f ? 1.0 + state.over * 0.5 : state.value, juce::dontSendNotification);
+            knob.setValue(state.over > 0.0f ? 1.0 + state.over : state.value, juce::dontSendNotification);
     };
     state.main = std::make_unique<juce::ParameterAttachment>(base, [&state, refresh](float value)
     {
@@ -54,7 +54,7 @@ void Editor::bindExtendedKnob(size_t index)
         juce::ScopedValueSetter<bool> guard(state.writing, true);
         const float amount = static_cast<float>(knob.getValue());
         const float main = std::min(amount, 1.0f);
-        const float extension = std::max(0.0f, amount - 1.0f) * 2.0f;
+        const float extension = std::max(0.0f, amount - 1.0f);
         if (state.dragging)
         {
             state.main->setValueAsPartOfGesture(main);
@@ -74,21 +74,24 @@ void Editor::bindExtendedKnob(size_t index)
     };
 }
 
-void Editor::drawBurn(juce::Graphics& g, float heat) const
+void Editor::drawBurn(juce::Graphics& g, int index, int center, float heat) const
 {
     constexpr std::array<int, 15> sparks{11, 5, 21, 28, 12, 31, 26, 19, 3, 14, 33, 22, 6, 9, 17};
     const int clock = static_cast<int>(juce::Time::getMillisecondCounter() % 60000) / 55;
-    const int visible = 5 + juce::roundToInt(heat * 10);
+    constexpr std::array<unsigned, 8> colors{0xffb77c48, 0xff8071c4, 0xff489783, 0xff6a86bc,
+                                               0xffbc6387, 0xffcf6745, 0xff558ba4, 0xff899b61};
+    const auto ember = juce::Colour(colors[static_cast<size_t>(index)]);
+    const int visible = 2 + juce::roundToInt(heat * 13);
     for (int i = 0; i < visible; ++i)
     {
         const auto seed = sparks[static_cast<size_t>(i)];
-        const int life = (clock + seed) % 18;
+        const int life = (clock * (1 + index % 2) + seed + index * 7) % 18;
         const int side = i % 2 == 0 ? -1 : 1;
-        const int x = 734 + side * (32 + seed % 13 + life / 3);
+        const int x = center + side * (30 + (seed * (index + 1)) % 15 + life / 3);
         const int y = 327 - life * 3 - seed % 6;
         const int size = 2 + seed % 3;
-        const auto color = i % 3 == 0 ? juce::Colour(0xffdf8b47) : juce::Colour(0xffb05136);
-        g.setColour(color.withAlpha(0.24f + (1.0f - life / 18.0f) * 0.60f));
+        const auto color = i % 3 == 0 ? ember.brighter(.22f) : ember;
+        g.setColour(color.withAlpha((.16f + .70f * heat) * (1.0f - life / 22.0f)));
         g.fillRect(x, y, size, size);
     }
 }
@@ -169,44 +172,129 @@ void Editor::PerformanceKeyboard::drawBlackNote(int note, juce::Graphics& g, juc
     mark(note, g, area);
 }
 
-void Editor::showMacroDetails(size_t index)
+namespace
 {
-    struct Panel final : juce::Component
+class SettingsPanel final : public juce::Component
+{
+public:
+    SettingsPanel(Processor::State& state, const juce::String& heading)
+        : parameters(state)
     {
-        Panel(Processor& processor, const juce::String& name, size_t index)
-        {
-            setSize(335, 170);
-            title.setText(name + " settings", juce::dontSendNotification);
-            title.setFont(editorFont(18.0f));
-            title.setBounds(14, 8, 303, 30);
-            addAndMakeVisible(title);
-            for (size_t i = 0; i < fields.size(); ++i)
-            {
-                const auto& control = macroControls[index][i];
-                const int y = 44 + static_cast<int>(i) * 38;
-                labels[i].setText(control.name, juce::dontSendNotification);
-                labels[i].setBounds(14, y, 132, 28);
-                addAndMakeVisible(labels[i]);
-                fields[i].setSliderStyle(juce::Slider::LinearHorizontal);
-                fields[i].setTextBoxStyle(juce::Slider::TextBoxRight, false, 57, 22);
-                fields[i].setBounds(147, y, 172, 28);
-                addAndMakeVisible(fields[i]);
-                bindings[i] = std::make_unique<SliderAttachment>(processor.parameters, control.id, fields[i]);
-            }
-        }
-        juce::Label title;
-        std::array<juce::Label, 3> labels;
-        std::array<juce::Slider, 3> fields;
-        std::array<std::unique_ptr<SliderAttachment>, 3> bindings;
+        title.setText(heading, juce::dontSendNotification);
+        title.setFont(editorFont(17.0f));
+        title.setBounds(14, 8, 298, 26);
+        addAndMakeVisible(title);
+        updateHeight();
+    }
+
+    void addSlider(const char* parameterId, const char* text, const char* units = "")
+    {
+        auto& control = addLabel(text);
+        auto slider = std::make_unique<juce::Slider>(juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
+        slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 65, 24);
+        slider->setTextValueSuffix(units);
+        slider->setBounds(147, rowY(), 163, 26);
+        addAndMakeVisible(*slider);
+        control.slider = std::move(slider);
+        control.sliderBinding = std::make_unique<Processor::State::SliderAttachment>(parameters, parameterId, *control.slider);
+        updateHeight();
+    }
+
+    void addToggle(const char* parameterId, const char* text)
+    {
+        auto& control = addLabel(text);
+        control.toggle = std::make_unique<juce::ToggleButton>();
+        control.toggle->setBounds(147, rowY(), 40, 26);
+        addAndMakeVisible(*control.toggle);
+        control.toggleBinding = std::make_unique<Processor::State::ButtonAttachment>(parameters, parameterId, *control.toggle);
+        updateHeight();
+    }
+
+    void addChoice(const char* parameterId, const char* text)
+    {
+        auto& control = addLabel(text);
+        control.choice = std::make_unique<juce::ComboBox>();
+        const auto* const parameter = static_cast<const juce::AudioParameterChoice*>(parameters.getParameter(parameterId));
+        control.choice->addItemList(parameter->choices, 1);
+        control.choice->setBounds(147, rowY(), 163, 26);
+        addAndMakeVisible(*control.choice);
+        control.choiceBinding = std::make_unique<Processor::State::ComboBoxAttachment>(parameters, parameterId, *control.choice);
+        updateHeight();
+    }
+
+private:
+    struct Row
+    {
+        juce::Label label;
+        std::unique_ptr<juce::Slider> slider;
+        std::unique_ptr<juce::ToggleButton> toggle;
+        std::unique_ptr<juce::ComboBox> choice;
+        std::unique_ptr<Processor::State::SliderAttachment> sliderBinding;
+        std::unique_ptr<Processor::State::ButtonAttachment> toggleBinding;
+        std::unique_ptr<Processor::State::ComboBoxAttachment> choiceBinding;
     };
-    const auto label = processor.parameters.getParameter(Processor::macroIds[index])->getName(30);
+
+    Row& addLabel(const char* text)
+    {
+        auto& row = *rows.emplace_back(std::make_unique<Row>());
+        row.label.setText(text, juce::dontSendNotification);
+        row.label.setBounds(14, rowY(), 130, 26);
+        addAndMakeVisible(row.label);
+        return row;
+    }
+
+    int rowY() const { return 7 + 34 * static_cast<int>(rows.size()); }
+    void updateHeight() { setSize(324, 45 + 34 * static_cast<int>(rows.size())); }
+
+    Processor::State& parameters;
+    juce::Label title;
+    std::vector<std::unique_ptr<Row>> rows;
+};
+}
+
+void Editor::openSettingsPanel(std::unique_ptr<juce::Component> content, juce::Component& anchor)
+{
     macroPanel.reset();
-    macroPanelContent = std::make_unique<Panel>(processor, label, index);
+    macroPanelContent = std::move(content);
     macroPanel = std::make_unique<juce::CallOutBox>(*macroPanelContent,
-        getLocalArea(&macroButtons[index], macroButtons[index].getLocalBounds()), this);
+        getLocalArea(&anchor, anchor.getLocalBounds()), this);
+    macroPanel->setAlpha(.28f);
     macroPanel->setVisible(true);
     macroPanel->enterModalState(true);
+    juce::Desktop::getInstance().getAnimator().animateComponent(
+        macroPanel.get(), macroPanel->getBounds(), 1.0f, 140, false, 1.0, 0.0);
+}
 
+void Editor::showMacroDetails(size_t index)
+{
+    const auto label = processor.parameters.getParameter(Processor::macroIds[index])->getName(30);
+    auto panel = std::make_unique<SettingsPanel>(processor.parameters, label + " settings");
+    if (index == 5)
+        panel->addChoice("glitch_style", "Glitch mode");
+    if (index == 7)
+        panel->addChoice("blur_style", "Blur mode");
+    for (const auto& control : macroControls[index])
+        panel->addSlider(control.id, control.name);
+    openSettingsPanel(std::move(panel), macroButtons[index]);
+}
+
+void Editor::showFilterSettings()
+{
+    auto panel = std::make_unique<SettingsPanel>(processor.parameters, "Filter settings");
+    panel->addChoice("filter", "Shape");
+    panel->addSlider("cutoff", "Cutoff", " Hz");
+    panel->addSlider("resonance", "Resonance");
+    openSettingsPanel(std::move(panel), filter);
+}
+
+void Editor::showVoiceSettings()
+{
+    auto panel = std::make_unique<SettingsPanel>(processor.parameters, "Voice settings");
+    panel->addSlider("voices", "Voice limit");
+    panel->addToggle("legato", "Mono legato");
+    panel->addSlider("glide", "Mono glide", " s");
+    panel->addToggle("glide_always", "Detached glide");
+    openSettingsPanel(std::move(panel), voiceSettings);
 }
 
 void Editor::setupPerformanceControls()
@@ -220,6 +308,10 @@ void Editor::setupPerformanceControls()
     addKeyListener(this);
 
     bind(latch, "latch");
+    latch.setButtonText({});
+    latch.setTitle("Latch");
+    latch.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff465d4d));
+    latch.getProperties().set("icon", "latch");
     latch.setTooltip("Hold the arp chord until the next chord or Panic");
     for (auto* button : {&presets, &panic, &tap})
         addAndMakeVisible(*button);
@@ -456,6 +548,21 @@ void Editor::stopNotes()
     processor.panicPending.store(true, std::memory_order_relaxed);
 }
 
+void Editor::showTempoMenu()
+{
+    const bool followsHost = processor.value("sync") > 0.5f;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel(&skin);
+    menu.addItem(1, "Follow DAW tempo and transport", !standalone, followsHost && !standalone);
+    menu.addItem(2, "Use internal tempo", true, !followsHost || standalone);
+    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&bpm),
+                      [editor = juce::Component::SafePointer<Editor>(this)](int selection)
+    {
+        if (editor && selection > 0)
+            editor->processor.setValue("sync", selection == 1 ? 1.0f : 0.0f);
+    });
+}
+
 void Editor::tapTempo()
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
@@ -608,6 +715,8 @@ void Editor::saveYourPreset()
 void Editor::showMidiLearn(int index, juce::Component& macro)
 {
     juce::PopupMenu menu;
+    menu.setLookAndFeel(&skin);
+    menu.addItem(4, "Macro settings");
     const int address = processor.macroController(index);
     const bool waiting = processor.learningMacro() == index;
     menu.addItem(1, waiting ? "Cancel MIDI learn" : "Learn MIDI CC");
@@ -623,6 +732,8 @@ void Editor::showMidiLearn(int index, juce::Component& macro)
             return;
         if (choice == 1)
             editor->processor.learnMacro(waiting ? -1 : index);
+        else if (choice == 4)
+            editor->showMacroDetails(static_cast<size_t>(index));
         else if (choice == 3)
             editor->processor.clearMacroController(index);
     });

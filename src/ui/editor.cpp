@@ -15,7 +15,7 @@ namespace
 const juce::Colour ink{0xff29374b}, secondary{0xff586373}, line{0xffbdc1c2};
 const juce::Colour paper{0xfff0eee4}, panel{0xfff7f5eb}, header{0xffdce0e6};
 const juce::Colour moss{0xff465d4d}, sage{0xffdce2d2}, clay{0xffa04c3a}, blush{0xffeddcd0};
-const juce::Rectangle<int> waveBounds{34, 437, 1012, 92};
+const juce::Rectangle<int> waveBounds{34, 437, 1012, 76};
 
 constexpr auto& macroIds = Processor::macroIds;
 const std::array<const char*, 8> macroNames{"Body", "Mind", "Soul", "Karma", "Color", "Glitch", "Ether", "Blur"};
@@ -168,7 +168,7 @@ void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, cons
     if (icon.isEmpty())
         return;
     const auto center = b.getLocalBounds().getCentre().toFloat();
-    g.setColour(ink);
+    g.setColour(b.getToggleState() ? paper : ink);
     if (icon == "config")
     {
         const auto x = 14.0f;
@@ -197,6 +197,29 @@ void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, cons
         g.drawLine(center.x - 4.5f, center.y - 4.5f, center.x + 4.5f, center.y + 4.5f, 1.4f);
         g.drawLine(center.x - 4.5f, center.y + 4.5f, center.x + 4.5f, center.y - 4.5f, 1.4f);
     }
+    else if (icon == "play" || icon == "stop")
+    {
+        if (icon == "stop")
+            g.fillRoundedRectangle(center.x - 4.5f, center.y - 4.5f, 9.0f, 9.0f, 1.0f);
+        else
+        {
+            juce::Path triangle;
+            triangle.addTriangle(center.x - 3.5f, center.y - 5.5f, center.x - 3.5f, center.y + 5.5f,
+                                 center.x + 5.0f, center.y);
+            g.fillPath(triangle);
+        }
+    }
+    else if (icon == "latch")
+    {
+        g.drawRoundedRectangle(center.x - 4.5f, center.y - 0.5f, 9.0f, 6.0f, 1.0f, 1.4f);
+        juce::Path shackle;
+        const float left = center.x - 2.5f, top = center.y - 5.5f;
+        shackle.startNewSubPath(left, center.y - 0.5f);
+        shackle.lineTo(left, top + 2.5f);
+        shackle.quadraticTo(left + 2.5f, top - 2.0f, left + 5.0f, top + 2.5f);
+        shackle.lineTo(left + 5.0f, center.y - 0.5f);
+        g.strokePath(shackle, juce::PathStrokeType(1.4f));
+    }
     else if (icon == "tap")
     {
         g.drawEllipse(center.x - 6, center.y - 6, 12, 12, 1.2f);
@@ -204,7 +227,11 @@ void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, cons
         g.drawLine(center.x, center.y, center.x - 2, center.y, 1.4f);
     }
     else if (icon == "panic")
-        g.fillRoundedRectangle(center.x - 5, center.y - 5, 10, 10, 1);
+    {
+        g.drawEllipse(center.x - 6, center.y - 6, 12, 12, 1.2f);
+        g.drawLine(center.x, center.y - 3, center.x, center.y + 0.5f, 1.4f);
+        g.fillEllipse(center.x - 0.8f, center.y + 2.0f, 1.6f, 1.6f);
+    }
 }
 
 void Editor::Skin::drawPopupMenuItemWithOptions(juce::Graphics& g, const juce::Rectangle<int>& area,
@@ -239,10 +266,17 @@ void Editor::Skin::drawRotarySlider(juce::Graphics& g, int x, int y, int w, int 
     const auto accent = effect ? clay : moss;
     const auto radius = std::min(static_cast<float>(w) * 0.45f, static_cast<float>(h) * 0.46f) - 2.0f;
     const float cx = x + w * 0.5f, cy = y + h * 0.5f;
+    const bool over = large && slider.getValue() > 1.0;
+    if (large)
+    {
+        start = juce::MathConstants<float>::pi;
+        stop = start + juce::MathConstants<float>::twoPi;
+        position = static_cast<float>(slider.getValue() - (over ? 1.0 : 0.0));
+    }
     const auto angle = start + position * (stop - start);
     juce::Path arc;
     arc.addCentredArc(cx, cy, radius, radius, 0.0f, start, stop, true);
-    g.setColour(line);
+    g.setColour(over ? accent.withAlpha(.42f) : line);
     g.strokePath(arc, juce::PathStrokeType(large ? 2.2f : 1.6f));
     if (position > 0.002f)
     {
@@ -265,7 +299,16 @@ void Editor::Skin::drawRotarySlider(juce::Graphics& g, int x, int y, int w, int 
 
 Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
 {
-    appIcon = juce::ImageCache::getFromMemory(tessel_art::tessel_png, tessel_art::tessel_pngSize);
+    appIcon = juce::ImageCache::getFromMemory(tessel_art::tessel_png, tessel_art::tessel_pngSize)
+        .rescaled(24, 24, juce::Graphics::lowResamplingQuality).createCopy();
+    const auto channel = [](int value) { return static_cast<juce::uint8>((value * 3 + 127) / 255 * 85); };
+    for (int y = 0; y < appIcon.getHeight(); ++y)
+        for (int x = 0; x < appIcon.getWidth(); ++x)
+        {
+            const auto pixel = appIcon.getPixelAt(x, y);
+            appIcon.setPixelAt(x, y, {channel(pixel.getRed()), channel(pixel.getGreen()), channel(pixel.getBlue()),
+                                     pixel.getAlpha()});
+        }
     setLookAndFeel(&skin);
     setOpaque(true);
     setSize(designWidth, designHeight);
@@ -286,14 +329,14 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     bind(inversion, "inversion");
     bind(sampleRoot, "sample_root");
     bind(filter, "filter");
+    filter.setTooltip("Choose filter type / Right-click for cutoff and resonance");
+    filter.addMouseListener(this, true);
     bind(perfect, "perfect");
     perfect.setTooltip("Quantize played notes and chords to the selected key and scale");
     sampleRoot.setTooltip("Pitch at which the slice plays at its original speed in Tune, Chroma and Chords");
     cycle.setTooltip("Set the number of enabled steps or follow the DAW bar");
     bind(arp, "arp");
-    bind(sync, "sync");
     arp.setTooltip("Arpeggiate held MIDI notes");
-    sync.setTooltip("Follow DAW tempo and position when the host transport runs");
     for (int i = 0; i < 16; ++i)
     {
         auto& step = steps[static_cast<size_t>(i)];
@@ -321,6 +364,8 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     for (size_t i = 0; i < synth.size(); ++i)
         bind(synth[i], synthIds[i], synthNames[i], false);
     bind(bpm, "bpm", "Internal tempo", false);
+    bpm.setTooltip("Internal tempo / Right-click for DAW sync");
+    bpm.addMouseListener(this, false);
     bind(swing, "swing", "Swing", false);
     bind(gate, "gate", "Gate length", false);
 
@@ -329,6 +374,9 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
         addAndMakeVisible(*button);
         button->setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
+    play.getProperties().set("icon", "play");
+    play.setButtonText({});
+    play.setTitle("Play or stop preview");
     play.setClickingTogglesState(true);
     play.setColour(juce::TextButton::buttonOnColourId, moss);
     play.setTooltip("Play a built-in phrase or arpeggiate your held keys");
@@ -379,6 +427,10 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     keyboard.setColour(juce::MidiKeyboardComponent::textLabelColourId, secondary);
     addAndMakeVisible(keyboard);
     setupPerformanceControls();
+    voiceSettings.setButtonText("Voice settings");
+    voiceSettings.setTooltip("Voice limit, glide and legato");
+    voiceSettings.edit = voiceSettings.onClick = [this] { showVoiceSettings(); };
+    addAndMakeVisible(voiceSettings);
     setupCapture();
     refreshSampleView();
     resized();
@@ -454,9 +506,8 @@ void Editor::resized()
     place(gate, {588, 106, 52, 32});
     place(bpm, {657, 106, 68, 32});
     place(arp, {739, 114, 47, 30});
-    place(latch, {791, 114, 57, 30});
-    place(sync, {853, 114, 80, 30});
-    place(play, {938, 114, 108, 30});
+    place(voiceSettings, {792, 114, 107, 30});
+
     place(playMode, {34, 178, 119, 29});
     place(cycle, {165, 178, 84, 29});
     place(perfect, {261, 178, 116, 29});
@@ -466,14 +517,16 @@ void Editor::resized()
     place(inversion, {730, 178, 73, 29});
     place(sampleRoot, {815, 178, 84, 29});
     place(filter, {912, 178, 134, 29});
-    place(update, {233, 23, 121, 30});
-    place(presets, {367, 23, 103, 30});
-    place(captureButton, {482, 43, 82, 25});
-    place(cycleCapture, {570, 43, 70, 25});
-    place(dragMidi, {646, 43, 81, 25});
-    place(dragWav, {733, 43, 76, 25});
-    place(tap, {944, 43, 35, 25});
-    place(panic, {985, 43, 35, 25});
+    place(update, {188, 23, 75, 30});
+    place(presets, {269, 23, 70, 30});
+    place(captureButton, {456, 23, 76, 30});
+    place(cycleCapture, {538, 23, 77, 30});
+    place(dragMidi, {621, 23, 76, 30});
+    place(dragWav, {703, 23, 76, 30});
+    place(tap, {858, 23, 35, 30});
+    place(latch, {899, 23, 35, 30});
+    place(play, {940, 23, 35, 30});
+    place(panic, {981, 23, 35, 30});
     place(headerFullscreen, {1032, 20, 32, 29});
     positionFullscreenButton();
     for (int i = 0; i < 16; ++i)
@@ -493,8 +546,8 @@ void Editor::resized()
     placeLower(zoomIn, {614, 401, 24, 27});
     placeLower(zoomFit, {642, 401, 28, 27});
     placeLower(slice, {675, 401, 134, 27});
-    placeLower(sliceFade, {188, 553, 90, 16});
-    placeLower(sliceBlur, {425, 553, 90, 16});
+    placeLower(sliceFade, {111, 519, 88, 16});
+    placeLower(sliceBlur, {325, 519, 88, 16});
     placeLower(demo, {818, 401, 102, 27});
     placeLower(open, {929, 401, 117, 27});
     placeLower(keyboard, {631, 574, 415, 63});
@@ -516,20 +569,23 @@ void Editor::paint(juce::Graphics& g)
             g.fillRect(x, y, 1, 1);
 
     g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-    g.drawImageWithin(appIcon, 23, 11, 54, 54, juce::RectanglePlacement::centred);
-    wordmark(g, 84, 24);
+    g.drawImageWithin(appIcon, 23, 19, 38, 38, juce::RectanglePlacement::centred);
+    {
+        juce::Graphics::ScopedSaveState saved(g);
+        g.addTransform(juce::AffineTransform::scale(.75f).translated(68.0f, 27.0f));
+        wordmark(g, 0, 0);
+    }
     const int learning = processor.learningMacro();
     text(g, learning >= 0 ? "Move CC / " + juce::String(macroNames[static_cast<size_t>(learning)]) : presetName,
-         {482, 14, 220, 22}, 12, learning >= 0 ? clay : secondary);
-    text(g, captureMessage, {815, 43, 125, 25}, 11, secondary);
-    text(g, "MIDI", {722, 18, 40, 18}, 11, ink);
+         {347, 24, 103, 28}, 12, learning >= 0 ? clay : secondary);
+    text(g, captureMessage, {456, 53, 323, 17}, 11, secondary);
+    text(g, "MIDI", {790, 18, 40, 18}, 11, ink);
     g.setColour(midiMeter > 0.1f ? moss : line);
-    g.fillEllipse(756.0f, 24.0f, 7.0f, 7.0f);
-    text(g, "SIGNAL", {780, 18, 71, 18}, 12, ink);
-    for (int i = 0; i < 15; ++i)
+    g.fillEllipse(828.0f, 24.0f, 7.0f, 7.0f);
+    for (int i = 0; i < 8; ++i)
     {
-        g.setColour(meter > (i + 1) / 22.0f ? (i > 11 ? clay : moss) : line);
-        g.fillRect(855 + i * 11, 24, 8, 9);
+        g.setColour(meter > (i + 1) / 12.0f ? (i > 5 ? clay : moss) : line);
+        g.fillRect(789 + i * 7, 39, 5, 7);
     }
 
     const auto pointer = getMouseXYRelative().toFloat().transformedBy(designTransform().inverted()).toInt();
@@ -549,7 +605,7 @@ void Editor::paint(juce::Graphics& g)
     text(g, "TEMPO", {657, 93, 68, 17}, 11, secondary, juce::Justification::centred);
     text(g, knobText("swing", swing.getValue()), {520, 137, 52, 16}, 11, secondary, juce::Justification::centred);
     text(g, knobText("gate", gate.getValue()), {588, 137, 52, 16}, 11, secondary, juce::Justification::centred);
-    text(g, knobText("bpm", bpm.getValue()), {657, 137, 68, 16}, 11, secondary, juce::Justification::centred);
+    text(g, knobText("bpm", processor.effectiveTempo.load(std::memory_order_relaxed)), {657, 137, 68, 16}, 11, secondary, juce::Justification::centred);
     g.setColour(line);
     g.drawHorizontalLine(154, 34, 1046);
     text(g, "PLAY MODE", {34, 158, 119, 17}, 11, secondary);
@@ -557,9 +613,12 @@ void Editor::paint(juce::Graphics& g)
     text(g, "PITCH LOCK", {261, 158, 116, 17}, 11, secondary);
     text(g, "KEY", {389, 158, 58, 17}, 11, secondary);
     text(g, "SCALE", {458, 158, 130, 17}, 11, secondary);
-    text(g, "CHORD TYPE", {600, 158, 118, 17}, 11, secondary);
-    text(g, "INVERT", {730, 158, 73, 17}, 11, secondary);
-    text(g, "SAMPLE ROOT", {815, 158, 84, 17}, 11, secondary);
+    if (chord.isVisible())
+        text(g, "CHORD TYPE", {600, 158, 118, 17}, 11, secondary);
+    if (inversion.isVisible())
+        text(g, "INVERT", {730, 158, 73, 17}, 11, secondary);
+    if (sampleRoot.isVisible())
+        text(g, "SAMPLE ROOT", {815, 158, 84, 17}, 11, secondary);
     text(g, "FILTER SHAPE", {912, 158, 134, 17}, 11, secondary);
     g.setColour(line);
     g.drawHorizontalLine(214, 34, 1046);
@@ -573,9 +632,9 @@ void Editor::paint(juce::Graphics& g)
     {
         const auto center = (i < 4 ? 88 : 606) + (i % 4) * 128;
         const auto amount = macros[static_cast<size_t>(i)].getValue();
-        const bool burning = i == 5 && amount > 1.0;
+        const bool burning = amount > 1.0;
         if (burning)
-            drawBurn(g, static_cast<float>((amount - 1.0) * 2.0));
+            drawBurn(g, i, center, static_cast<float>(amount - 1.0));
         text(g, knobText(macroIds[static_cast<size_t>(i)], amount) + (burning ? " BURN" : ""),
              {center - 46, 333, 92, 17}, 11, i < 4 ? moss : clay, juce::Justification::centred);
         text(g, macroNames[static_cast<size_t>(i)], {center - 50, 350, 100, 19}, 14, ink, juce::Justification::centred);
@@ -589,13 +648,11 @@ void Editor::paint(juce::Graphics& g)
                                                        + juce::String(sample.slices.count) + " slices");
     text(g, description, {180, 401, 277, 26}, 12, feedback.isEmpty() ? secondary : clay);
     drawWave(g);
-
+    text(g, "SLICE FADE", {34, 519, 77, 16}, 10, secondary);
+    text(g, knobText("slice_xfade", sliceFade.getValue()), {205, 519, 53, 16}, 10, secondary);
+    text(g, "SLICE BLUR", {253, 519, 70, 16}, 10, secondary);
+    text(g, knobText("slice_blur", sliceBlur.getValue()), {419, 519, 50, 16}, 10, secondary);
     section({22, 549, 1036, 102}, 6, lowerOffset);
-    text(g, "VOICE", {34, 554, 90, 18}, 11, secondary);
-    text(g, "SLICE FADE", {119, 553, 69, 16}, 10, secondary);
-    text(g, knobText("slice_xfade", sliceFade.getValue()), {282, 553, 53, 16}, 10, secondary);
-    text(g, "SLICE BLUR", {355, 553, 70, 16}, 10, secondary);
-    text(g, knobText("slice_blur", sliceBlur.getValue()), {520, 553, 50, 16}, 10, secondary);
     text(g, "KEYS / MIDI", {631, 554, 174, 18}, 11, secondary);
     for (size_t i = 0; i < synth.size(); ++i)
     {
@@ -728,6 +785,16 @@ void Editor::drawWave(juce::Graphics& g)
 
 void Editor::mouseDown(const juce::MouseEvent& event)
 {
+    if (event.mods.isPopupMenu() && (event.eventComponent == &filter || filter.isParentOf(event.eventComponent)))
+    {
+        showFilterSettings();
+        return;
+    }
+    if (event.eventComponent == &bpm && event.mods.isPopupMenu())
+    {
+        showTempoMenu();
+        return;
+    }
     for (size_t i = 0; i < macros.size(); ++i)
         if (event.eventComponent == &macros[i])
         {
@@ -880,14 +947,19 @@ void Editor::timerCallback()
     meter = std::max(next, meter * 0.84f);
     const bool playing = processor.preview.load(std::memory_order_relaxed);
     play.setToggleState(playing, juce::dontSendNotification);
-    play.setButtonText(playing ? "Stop" : "Play");
+    const auto playIcon = playing ? "stop" : "play";
+    if (play.getProperties().getWithDefault("icon", "").toString() != playIcon)
+    {
+        play.getProperties().set("icon", playIcon);
+        play.repaint();
+    }
     const auto current = processor.activeStep.load(std::memory_order_relaxed);
     const int fixedLength = Processor::cycleLengths[static_cast<size_t>(processor.value("cycle"))];
     const int length = fixedLength > 0 ? fixedLength : processor.patternSteps.load(std::memory_order_relaxed);
     const bool chordMode = static_cast<int>(processor.value("playmode")) == chords;
-    chord.setEnabled(chordMode);
-    inversion.setEnabled(chordMode);
-    sampleRoot.setEnabled(static_cast<int>(processor.value("mode")) == samplerEngine
+    chord.setVisible(chordMode);
+    inversion.setVisible(chordMode);
+    sampleRoot.setVisible(static_cast<int>(processor.value("mode")) == samplerEngine
                           && static_cast<int>(processor.value("playmode")) != classic);
     for (int i = 0; i < 16; ++i)
     {

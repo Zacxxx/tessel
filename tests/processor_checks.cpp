@@ -20,7 +20,7 @@ public:
     }
 };
 
-bool checkPairedCapture()
+bool checkPairedCapture(int cycles)
 {
     using Capture = tessel::PerformanceCapture;
     tessel::Processor processor;
@@ -42,21 +42,21 @@ bool checkPairedCapture()
 
     juce::AudioBuffer<float> buffer(2, 256);
     juce::MidiBuffer notes;
-    if (!processor.capture.arm(Capture::Mode::cycle))
+    if (!processor.capture.arm(Capture::Mode::cycle, cycles))
         return false;
     processor.processBlock(buffer, notes);
     if (processor.capture.state() != Capture::State::armed)
         return false;
 
     notes.addEvent(juce::MidiMessage::noteOn(1, 60, .75f), 76);
-    juce::AudioBuffer<float> heard(2, 18000);
-    for (int offset = -76; offset < heard.getNumSamples(); offset += buffer.getNumSamples())
+    juce::AudioBuffer<float> heard(2, 18000 * cycles);
+    for (int offset = -76; offset <= heard.getNumSamples(); offset += buffer.getNumSamples())
     {
         processor.processBlock(buffer, notes);
         notes.clear();
         const int start = std::max(offset, 0);
         const int end = std::min(offset + buffer.getNumSamples(), heard.getNumSamples());
-        for (int ch = 0; ch < 2; ++ch)
+        for (int ch = 0; ch < 2 && end > start; ++ch)
             heard.copyFrom(ch, start, buffer, ch, start - offset, end - start);
     }
 
@@ -82,7 +82,7 @@ bool checkPairedCapture()
     juce::MidiFile file;
     auto midiStream = midi.getFile().createInputStream();
     if (!midiStream || !file.readFrom(*midiStream) || file.getTimeFormat() != 960 || file.getNumTracks() != 1
-        || file.getLastTimestamp() != 720)
+        || file.getLastTimestamp() != 720 * cycles)
         return false;
     std::vector<std::pair<int, int>> hits;
     int releases = 0;
@@ -94,7 +94,11 @@ bool checkPairedCapture()
         else if (message.isNoteOff())
             ++releases;
     }
-    if (releases != 4 || hits != std::vector<std::pair<int, int>>{{0, 60}, {80, 60}, {160, 60}, {480, 67}})
+    std::vector<std::pair<int, int>> expected;
+    for (int i = 0; i < cycles; ++i)
+        for (auto [tick, note] : {std::pair{0, 60}, std::pair{80, 60}, std::pair{160, 60}, std::pair{480, 67}})
+            expected.emplace_back(tick + 720 * i, note);
+    if (releases != 4 * cycles || hits != expected)
         return false;
 
     if (!processor.capture.arm(Capture::Mode::free))
@@ -129,7 +133,7 @@ int main()
             return 5;
         }
     }
-    if (!checkPairedCapture())
+    if (!checkPairedCapture(1) || !checkPairedCapture(3))
     {
         std::cerr << "A cycle capture should export the audible signal and the matching MIDI hits\n";
         return 4;
@@ -148,6 +152,15 @@ int main()
     }
 
     tessel::Processor first;
+    first.setValue("arp", 1.0f);
+    first.setValue("latch", 0.0f);
+    first.togglePinnedNote(60);
+    if (!first.pinnedNotes[60].load() || first.value("latch") != 1.0f)
+        return 5;
+    first.togglePinnedNote(60);
+    if (first.pinnedNotes[60].load())
+        return 5;
+    first.setValue("latch", 0.0f);
     if (first.loadDemoSample().failed())
         return 1;
     first.setValue("slice", 3);
@@ -229,6 +242,7 @@ int main()
     mapped.setValue("latch", 1);
     auto legacyState = juce::ValueTree::readFromData(state.getData(), state.getSize());
     legacyState.removeChild(legacyState.getChildWithProperty("id", "latch"), nullptr);
+    legacyState.removeChild(legacyState.getChildWithProperty("id", "glitch_style"), nullptr);
     legacyState.removeProperty("sliceMarkers", nullptr);
     const auto legacyPitch = tessel::Processor::stepControlId(3, 1);
     legacyState.removeChild(legacyState.getChildWithProperty("id", legacyPitch), nullptr);
@@ -238,7 +252,7 @@ int main()
     juce::MemoryOutputStream legacyStream(legacy, false);
     legacyState.writeToStream(legacyStream);
     if (!mapped.restoreState(legacy.getData(), static_cast<int>(legacy.getSize()))
-        || mapped.value("latch") != 0 || mapped.macroController(3) != -1
+        || mapped.value("latch") != 0 || mapped.value("glitch_style") != 1 || mapped.macroController(3) != -1
         || mapped.value("manual_slices") != 0 || mapped.parameters.getRawParameterValue(legacyPitch)->load() != 0)
     {
         std::cerr << "A legacy preset should use defaults for new settings\n";

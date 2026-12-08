@@ -36,11 +36,28 @@ void Editor::setupCapture()
         button->setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
     captureButton.setTooltip("Capture MIDI and the audible output from the first note. Click again to finish.");
-    cycleCapture.setTooltip("Capture one complete pattern cycle from step 1. Start playback or play notes in ARP mode.");
+    cycleCapture.setTooltip("Choose how many complete pattern cycles to record");
     dragMidi.setTooltip("Drag the captured notes into your DAW, or click to save MIDI");
     dragWav.setTooltip("Drag the captured audio into your DAW, or click to save WAV");
     captureButton.onClick = [this] { toggleCapture(PerformanceCapture::Mode::free); };
-    cycleCapture.onClick = [this] { toggleCapture(PerformanceCapture::Mode::cycle); };
+    cycleCapture.onClick = [this]
+    {
+        juce::PopupMenu menu;
+        menu.setLookAndFeel(&skin);
+        menu.addSectionHeader("Record cycles");
+        for (int count = 1; count <= PerformanceCapture::maxCycles; ++count)
+            menu.addItem(count, juce::String(count) + (count == 1 ? " cycle" : " cycles"), true, count == captureCycles);
+        menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&cycleCapture),
+                          [editor = juce::Component::SafePointer<Editor>(this)](int count)
+        {
+            if (editor && count > 0)
+            {
+                editor->captureCycles = count;
+                editor->cycleCapture.setButtonText(juce::String(count) + (count == 1 ? " cycle" : " cycles"));
+                editor->toggleCapture(PerformanceCapture::Mode::cycle);
+            }
+        });
+    };
     dragMidi.exportDrag = [this] { dragCapture(dragMidi, capturedMidi); };
     dragWav.exportDrag = [this] { dragCapture(dragWav, capturedWav); };
     dragMidi.onClick = [this] { saveCapture(capturedMidi); };
@@ -56,7 +73,7 @@ void Editor::toggleCapture(PerformanceCapture::Mode mode)
         processor.capture.stop();
     else if (!writingCapture && state == State::idle)
     {
-        if (processor.capture.arm(mode))
+        if (processor.capture.arm(mode, captureCycles))
             captureMessage.clear();
         else
             captureMessage = "Audio unavailable";

@@ -10,7 +10,7 @@ class PerformanceCapture
 public:
     enum class State { idle, armed, recording, stopping, ready };
     enum class Mode { free, cycle };
-    static constexpr int maxSeconds = 60;
+    static constexpr int maxSeconds = 60, maxCycles = 16;
 
     class Take
     {
@@ -34,7 +34,7 @@ public:
             uint64_t trigger = 0;
             int note = -1, channel = 0;
         };
-        Take(Mode, double rate);
+        Take(Mode, double rate, int cycles);
         bool append(const Engine::CapturedVoices&, float left, float right, double bpm);
         void finish();
 
@@ -44,13 +44,13 @@ public:
         std::array<ActiveNote, Engine::voiceCount> active{};
         std::array<unsigned, 128> channels{};
         const Mode mode;
-        int frames = 0, numChannels = 0;
+        int frames = 0, numChannels = 0, cyclesRemaining;
         double sampleRate = 0, ticks = 0, lastBpm = 0, ticksPerFrame = 0;
     };
 
     // The message thread owns allocation and transfer. The audio thread owns a
     // take from publication as armed until it publishes ready.
-    bool arm(Mode);
+    bool arm(Mode, int cycles = 1);
     void stop();
     State state() const { return status.load(std::memory_order_acquire); }
     std::shared_ptr<const Take> takeReady();

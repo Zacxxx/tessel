@@ -22,7 +22,7 @@ inline constexpr std::array<std::array<MacroControl, 3>, 8> macroControls{{
       {"karma_accent", "Accent variation", 0, .9f, .45f, .01f}}},
     {{{"color_drive", "Saturation", 0, 5, 2.6f, .02f}, {"color_tone", "Filter brightness", 0, 2, 1.15f, .01f},
       {"color_fm", "FM brightness", 0, 4, 2.35f, .02f}}},
-    {{{"glitch_bass", "Preserve bass", 0, 1, 0, .01f}, {"glitch_rate", "Hold length (samples)", 1, 96, 32, 1},
+    {{{"glitch_bass", "Preserve bass", 0, 1, 0, .01f}, {"glitch_rate", "Grain rate / hold", 1, 96, 32, 1},
       {"glitch_repeat", "Repeats per step", 2, 12, 5, 1}}},
     {{{"ether_rate", "Echo length (beats)", .125f, 2, .75f, .025f}, {"ether_feedback", "Feedback", 0, .76f, .56f, .01f},
       {"ether_spread", "Stereo offset", 0, 1, 1.0f / 3.0f, .01f}}},

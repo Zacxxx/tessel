@@ -115,7 +115,11 @@ private:
     void bindExtendedKnob(size_t);
     void showMacroDetails(size_t);
     void showConfigMenu();
-    void drawBurn(juce::Graphics&, float) const;
+    void drawBurn(juce::Graphics&, int index, int center, float heat) const;
+    void showTempoMenu();
+    void showFilterSettings();
+    void showVoiceSettings();
+    void openSettingsPanel(std::unique_ptr<juce::Component>, juce::Component& anchor);
     void handleLoad(juce::Result);
     void setupPerformanceControls();
     void savePerformancePreferences();
@@ -152,10 +156,12 @@ private:
     juce::Slider bpm, swing, gate;
     juce::ComboBox mode, order, division, octave, slice, playMode, cycle, key, scaleSelector, chord, inversion, sampleRoot, filter;
     juce::TextButton perfect{"Perfect Note"}, update{"Config"}, windowFullscreen, headerFullscreen;
-    juce::TextButton play{"Play"}, arp{"ARP"}, sync{"Host sync"}, open{"Import audio"}, demo{"Samples"};
+    juce::TextButton play{"Play"}, arp{"ARP"}, open{"Import audio"}, demo{"Samples"};
     juce::TextButton latch{"Latch"}, presets{"Presets"}, panic{},
         typing{"Keys"}, layout{"QWERTY"}, lower{"-"}, higher{"+"}, tap{};
+    StepButton voiceSettings;
     juce::TextButton captureButton{"Capture"}, cycleCapture{"1 cycle"};
+    int captureCycles = 1;
     ExportButton dragMidi{"Drag MIDI"}, dragWav{"Drag WAV"};
     juce::File capturedMidi, capturedWav;
     juce::String captureMessage;

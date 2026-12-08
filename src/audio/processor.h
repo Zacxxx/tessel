@@ -94,6 +94,7 @@ public:
     std::atomic<int> activeStep{-1}, activeSlice{-1}, patternSteps{16};
     static constexpr std::array<int, 10> cycleLengths{16, 3, 5, 6, 7, 8, 9, 12, 15, 0};
     std::atomic<float> peak{0};
+    std::atomic<float> effectiveTempo{120.0f};
 
 private:
     struct Asset
