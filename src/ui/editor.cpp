@@ -62,21 +62,6 @@ juce::Colour pastel(int index)
     return juce::Colour(colors[static_cast<size_t>(std::max(index, 0)) % colors.size()]);
 }
 
-void wordmark(juce::Graphics& g, int x, int y)
-{
-    constexpr std::array<std::array<unsigned char, 7>, 6> glyphs{{
-        {{31, 31, 4, 4, 4, 4, 4}}, {{31, 31, 16, 30, 16, 31, 31}},
-        {{15, 31, 16, 30, 1, 31, 30}}, {{15, 31, 16, 30, 1, 31, 30}},
-        {{31, 31, 16, 30, 16, 31, 31}}, {{16, 16, 16, 16, 16, 31, 31}}
-    }};
-    g.setColour(ink);
-    for (size_t letter = 0; letter < glyphs.size(); ++letter)
-        for (int row = 0; row < 7; ++row)
-            for (int column = 0; column < 5; ++column)
-                if (glyphs[letter][static_cast<size_t>(row)] & (16 >> column))
-                    g.fillRect(x + static_cast<int>(letter) * 24 + column * 4, y + row * 4, 4, 4);
-}
-
 juce::String knobText(const juce::String& id, double value)
 {
     if (id == "cutoff")
@@ -321,11 +306,25 @@ void Editor::refreshTurtle()
     if (!image.isValid())
         image = juce::ImageCache::getFromMemory(tessel_art::tessel_png, tessel_art::tessel_pngSize);
 
-    juce::Image raster(juce::Image::ARGB, 18, 18, true, juce::SoftwareImageType{});
+    int left = image.getWidth(), top = image.getHeight(), right = 0, bottom = 0;
+    for (int y = 0; y < image.getHeight(); ++y)
+        for (int x = 0; x < image.getWidth(); ++x)
+            if (image.getPixelAt(x, y).getAlpha() >= 32)
+            {
+                left = std::min(left, x);
+                top = std::min(top, y);
+                right = std::max(right, x + 1);
+                bottom = std::max(bottom, y + 1);
+            }
+
+    constexpr int rasterSize = 24;
+    juce::Image raster(juce::Image::ARGB, rasterSize, rasterSize, true, juce::SoftwareImageType{});
+    if (left < right && top < bottom)
     {
         juce::Graphics graphics(raster);
         graphics.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
-        graphics.drawImageWithin(image, 0, 0, 18, 18, juce::RectanglePlacement::centred);
+        const auto cropped = image.getClippedImage({left, top, right - left, bottom - top});
+        graphics.drawImageWithin(cropped, 0, 0, rasterSize, rasterSize, juce::RectanglePlacement::centred);
     }
     const auto channel = [](int value) { return static_cast<juce::uint8>((value * 3 + 127) / 255 * 85); };
     for (int y = 0; y < raster.getHeight(); ++y)
@@ -554,17 +553,17 @@ void Editor::resized()
     place(inversion, {730, 178, 73, 29});
     place(sampleRoot, {815, 178, 84, 29});
     place(filter, {912, 178, 134, 29});
-    place(update, {188, 23, 32, 30});
-    place(presets, {226, 23, 74, 30});
-    place(captureButton, {456, 23, 76, 30});
-    place(cycleCapture, {538, 23, 77, 30});
-    place(dragMidi, {621, 23, 76, 30});
-    place(dragWav, {703, 23, 76, 30});
-    place(tap, {844, 23, 30, 30});
-    place(latch, {879, 23, 30, 30});
-    place(play, {914, 23, 30, 30});
-    place(stop, {949, 23, 30, 30});
-    place(panic, {984, 23, 30, 30});
+    place(update, {85, 25, 30, 26});
+    place(presets, {121, 25, 77, 26});
+    place(captureButton, {336, 35, 83, 26});
+    place(cycleCapture, {425, 35, 83, 26});
+    place(dragMidi, {514, 35, 86, 26});
+    place(dragWav, {606, 35, 86, 26});
+    place(tap, {815, 36, 25, 25});
+    place(latch, {857, 36, 25, 25});
+    place(play, {899, 36, 25, 25});
+    place(stop, {941, 36, 25, 25});
+    place(panic, {983, 36, 25, 25});
     place(headerFullscreen, {1032, 20, 32, 29});
     positionFullscreenButton();
     for (int i = 0; i < 16; ++i)
@@ -607,23 +606,26 @@ void Editor::paint(juce::Graphics& g)
             g.fillRect(x, y, 1, 1);
 
     g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-    g.drawImageWithin(appIcon, 24, 20, 36, 36, juce::RectanglePlacement::centred);
-    {
-        juce::Graphics::ScopedSaveState saved(g);
-        g.addTransform(juce::AffineTransform::scale(.75f).translated(68.0f, 27.0f));
-        wordmark(g, 0, 0);
-    }
+    g.drawImageWithin(appIcon, 24, 14, 48, 48, juce::RectanglePlacement::centred);
     const int learning = processor.learningMacro();
-    text(g, learning >= 0 ? "Move CC / " + juce::String(macroNames[static_cast<size_t>(learning)]) : presetName,
-         {309, 24, 137, 28}, 12, learning >= 0 ? clay : secondary);
-    text(g, captureMessage, {456, 53, 323, 17}, 11, secondary);
-    text(g, "MIDI", {790, 18, 40, 18}, 11, ink);
+    if (learning >= 0)
+        text(g, "Move CC / " + juce::String(macroNames[static_cast<size_t>(learning)]),
+             {209, 25, 116, 26}, 11, clay);
+    else if (presetName != "Session")
+        text(g, presetName, {209, 25, 116, 26}, 11, secondary);
+
+    text(g, "SESSION", {336, 14, 77, 16}, 11, ink);
+    text(g, captureMessage, {425, 14, 267, 16}, 11, secondary);
+    text(g, "MIDI", {815, 14, 30, 16}, 11, ink);
     g.setColour(midiMeter > 0.1f ? moss : line);
-    g.fillEllipse(828.0f, 24.0f, 7.0f, 7.0f);
-    for (int i = 0; i < 8; ++i)
+    g.fillEllipse(850.0f, 18.0f, 8.0f, 8.0f);
+    text(g, "SIGNAL", {875, 14, 49, 16}, 11, ink);
+    const auto levelDb = juce::Decibels::gainToDecibels(meter, -48.0f);
+    for (int i = 0; i < 12; ++i)
     {
-        g.setColour(meter > (i + 1) / 12.0f ? (i > 5 ? clay : moss) : line);
-        g.fillRect(789 + i * 7, 39, 5, 7);
+        const auto active = levelDb > -48.0f + i * 4.0f;
+        g.setColour(active ? (i >= 10 ? clay : moss) : line);
+        g.fillRoundedRectangle(925.0f + i * 7.0f, 17.0f, 5.0f, 10.0f, 1.0f);
     }
 
     const auto pointer = getMouseXYRelative().toFloat().transformedBy(designTransform().inverted()).toInt();

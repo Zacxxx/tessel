@@ -107,4 +107,4 @@ Un clic sur **Drag MIDI** ou **Drag WAV** permet aussi d’enregistrer le fichie
 
 **Glitch** propose un mode granulaire avec répétitions et un mode **Legacy bitcrush**. Les sauvegardes existantes qui précèdent ce réglage gardent le mode historique. Le mode **Smear** de **Blur** étale les transitoires en prolongeant leur énergie par bandes de fréquences, avec traitement stéréo.
 
-Dans **Config**, **Choose turtle image…** permet de choisir un PNG local pour l’emblème. Il est affiché sur une grille de 18 × 18 et une palette RVB de 64 couleurs au maximum. Sur macOS, Tessel peut utiliser la tortue emoji fournie par le système.
+Dans **Config**, **Choose turtle image…** permet de choisir un PNG local pour l’emblème. Il est affiché sur une grille de 24 × 24 et une palette RVB de 64 couleurs au maximum. Sur macOS, Tessel peut utiliser la tortue emoji fournie par le système. Les autres systèmes utilisent par défaut la tortue transparente de [Google Noto Emoji](https://github.com/googlefonts/noto-emoji/tree/v2.051), sous [licence Apache 2.0](assets/LICENSE-Noto-Artwork.txt).

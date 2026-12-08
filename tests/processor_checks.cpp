@@ -25,7 +25,8 @@ bool checkTransportLayout()
     tessel::Processor processor;
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
     juce::Rectangle<int> previous;
-    for (const auto* title : {"Config", "Latch", "Play preview", "Stop preview", "Panic"})
+    for (const auto* title : {"Session capture", "Record cycles", "Drag MIDI", "Drag WAV",
+                              "Tap tempo", "Latch", "Play preview", "Stop preview", "Panic"})
     {
         const auto controls = editor->getChildren();
         const auto found = std::find_if(controls.begin(), controls.end(), [title](const juce::Component* component)
@@ -35,7 +36,10 @@ bool checkTransportLayout()
         if (found == controls.end())
             return false;
         const auto bounds = (*found)->getBoundsInParent();
-        if (bounds.isEmpty() || bounds.getBottom() > 76 || previous.getRight() >= bounds.getX())
+        if (bounds.isEmpty() || bounds.getY() < 34 || bounds.getBottom() > 63
+            || previous.getRight() >= bounds.getX())
+            return false;
+        if (juce::String(title) == "Tap tempo" && bounds.getWidth() > 26)
             return false;
         previous = bounds;
     }

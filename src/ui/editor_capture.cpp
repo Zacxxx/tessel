@@ -35,6 +35,10 @@ void Editor::setupCapture()
         addAndMakeVisible(*button);
         button->setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
+    captureButton.setTitle("Session capture");
+    cycleCapture.setTitle("Record cycles");
+    dragMidi.setTitle("Drag MIDI");
+    dragWav.setTitle("Drag WAV");
     captureButton.setTooltip("Capture MIDI and the audible output from the first note. Click again to finish.");
     cycleCapture.setTooltip("Choose how many complete pattern cycles to record");
     dragMidi.setTooltip("Drag the captured notes into your DAW, or click to save MIDI");

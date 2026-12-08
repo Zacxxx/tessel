@@ -386,6 +386,7 @@ void Editor::setupPerformanceControls()
     panic.setTitle("Panic");
     panic.setTooltip("Stop all voices, audition, arpeggiation and delay tails");
     panic.onClick = [this] { stopNotes(); };
+    tap.setTitle("Tap tempo");
     tap.setTooltip("Tap twice or more to set the internal tempo");
     tap.onClick = [this] { tapTempo(); };
 

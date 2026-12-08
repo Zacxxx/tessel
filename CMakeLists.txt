@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Tessel VERSION 0.8.0 LANGUAGES C CXX)
+project(Tessel VERSION 0.8.1 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
@@ -29,7 +29,10 @@ juce_add_binary_data(TesselArt HEADER_NAME TesselArt.h NAMESPACE tessel_art SOUR
 add_custom_command(TARGET TesselArt POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENSE-DejaVu.txt"
-        "${CMAKE_CURRENT_BINARY_DIR}/Tessel_artefacts/LICENSE-DejaVu.txt")
+        "${CMAKE_CURRENT_BINARY_DIR}/Tessel_artefacts/LICENSE-DejaVu.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/LICENSE-Noto-Artwork.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}/Tessel_artefacts/LICENSE-Noto-Artwork.txt")
 target_sources(Tessel PRIVATE src/audio/processor.cpp src/audio/capture.cpp src/ui/editor.cpp src/ui/editor_tools.cpp src/ui/editor_updates.cpp src/ui/editor_steps.cpp src/ui/editor_capture.cpp src/update/releases.cpp)
 target_compile_features(Tessel PUBLIC cxx_std_20)
 target_compile_definitions(Tessel PUBLIC
