@@ -51,13 +51,15 @@ jobs:
               run: |
                   archive="$PWD/Tessel-${{ steps.version.outputs.value }}-linux-x86_64.zip"
                   cd build/Tessel_artefacts/Release
-                  zip -q -r "$archive" Standalone/Tessel VST3/Tessel.vst3
+                  cp ../LICENSE-DejaVu.txt .
+                  zip -q -r "$archive" Standalone/Tessel VST3/Tessel.vst3 LICENSE-DejaVu.txt
             - name: Package macOS
               if: runner.os == 'macOS'
               run: |
                   mkdir -p package/Standalone package/VST3
                   ditto build/Tessel_artefacts/Release/Standalone/Tessel.app package/Standalone/Tessel.app
                   ditto build/Tessel_artefacts/Release/VST3/Tessel.vst3 package/VST3/Tessel.vst3
+                  cp build/Tessel_artefacts/LICENSE-DejaVu.txt package/
                   ditto -c -k package "Tessel-${{ steps.version.outputs.value }}-macos-universal.zip"
             - name: Package Windows
               if: runner.os == 'Windows'
@@ -67,7 +69,8 @@ jobs:
                   New-Item -ItemType Directory -Force package/Standalone,package/VST3 | Out-Null
                   Copy-Item Standalone/Tessel.exe package/Standalone
                   Copy-Item -Recurse VST3/Tessel.vst3 package/VST3
-                  Compress-Archive -Path package/Standalone,package/VST3 -DestinationPath $archive
+                  Copy-Item ../LICENSE-DejaVu.txt package/
+                  Compress-Archive -Path package/Standalone,package/VST3,package/LICENSE-DejaVu.txt -DestinationPath $archive
             - uses: actions/upload-artifact@v4
               with:
                   name: Tessel-${{ runner.os }}

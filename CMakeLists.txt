@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Tessel VERSION 0.7.2 LANGUAGES C CXX)
+project(Tessel VERSION 0.7.3 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
@@ -25,7 +25,11 @@ juce_add_plugin(Tessel
     NEEDS_MIDI_INPUT TRUE
     VST3_CATEGORIES Instrument Synth Sampler)
 juce_generate_juce_header(Tessel)
-juce_add_binary_data(TesselArt HEADER_NAME TesselArt.h NAMESPACE tessel_art SOURCES assets/tessel.png assets/samples/tesselate-me.wav)
+juce_add_binary_data(TesselArt HEADER_NAME TesselArt.h NAMESPACE tessel_art SOURCES assets/tessel.png assets/samples/tesselate-me.wav assets/fonts/DejaVuSansMono.ttf)
+add_custom_command(TARGET TesselArt POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENSE-DejaVu.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}/Tessel_artefacts/LICENSE-DejaVu.txt")
 target_sources(Tessel PRIVATE src/audio/processor.cpp src/audio/capture.cpp src/ui/editor.cpp src/ui/editor_tools.cpp src/ui/editor_updates.cpp src/ui/editor_steps.cpp src/ui/editor_capture.cpp src/update/releases.cpp)
 target_compile_features(Tessel PUBLIC cxx_std_20)
 target_compile_definitions(Tessel PUBLIC

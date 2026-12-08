@@ -6,6 +6,8 @@
 
 namespace tessel
 {
+juce::Font editorFont(float size);
+
 class Editor final : public juce::AudioProcessorEditor,
                      private juce::Timer,
                      private juce::KeyListener,
@@ -35,6 +37,8 @@ private:
         juce::Button* createDocumentWindowButton(int) override;
         juce::Font getTextButtonFont(juce::TextButton&, int) override;
         juce::Font getComboBoxFont(juce::ComboBox&) override;
+        juce::Font getPopupMenuFont() override;
+        juce::Font getLabelFont(juce::Label&) override;
         void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
         void drawPopupMenuItemWithOptions(juce::Graphics&, const juce::Rectangle<int>&, bool,
                                          const juce::PopupMenu::Item&, const juce::PopupMenu::Options&) override;

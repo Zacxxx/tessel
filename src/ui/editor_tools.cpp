@@ -177,7 +177,7 @@ void Editor::showMacroDetails(size_t index)
         {
             setSize(335, 170);
             title.setText(name + " settings", juce::dontSendNotification);
-            title.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold)));
+            title.setFont(editorFont(18.0f));
             title.setBounds(14, 8, 303, 30);
             addAndMakeVisible(title);
             for (size_t i = 0; i < fields.size(); ++i)

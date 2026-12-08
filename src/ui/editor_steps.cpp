@@ -33,7 +33,7 @@ void Editor::showStepDetails(int step)
         {
             setSize(350, 258);
             title.setText("Step " + juce::String(step + 1).paddedLeft('0', 2), juce::dontSendNotification);
-            title.setFont(juce::Font(juce::FontOptions(19.0f, juce::Font::bold)));
+            title.setFont(editorFont(19.0f));
             title.setBounds(14, 8, 205, 30);
             addAndMakeVisible(title);
             enabled.setBounds(236, 10, 96, 27);
@@ -84,7 +84,7 @@ void Editor::showStepDetails(int step)
             pitch.updateText();
             probability.updateText();
             hint.setText("Slice and direction apply to CUT. Auto follows the arp.", juce::dontSendNotification);
-            hint.setFont(juce::Font(juce::FontOptions(12.0f)));
+            hint.setFont(editorFont(12.0f));
             hint.setBounds(14, 222, 321, 23);
             addAndMakeVisible(hint);
         }

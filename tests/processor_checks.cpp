@@ -1,4 +1,5 @@
 #include "audio/processor.h"
+#include "ui/editor.h"
 
 #include <iostream>
 
@@ -108,6 +109,26 @@ bool checkPairedCapture()
 int main()
 {
     juce::ScopedJuceInitialiser_GUI initialise;
+    {
+        const auto font = tessel::editorFont(14);
+        juce::Image image(juce::Image::ARGB, 180, 30, true, juce::SoftwareImageType{});
+        {
+            juce::Graphics graphics(image);
+            graphics.setColour(juce::Colours::white);
+            graphics.setFont(font);
+            graphics.drawText("BODY / Drag MIDI", image.getBounds(), juce::Justification::centred);
+        }
+        int inked = 0;
+        for (int y = 0; y < image.getHeight(); ++y)
+            for (int x = 0; x < image.getWidth(); ++x)
+                if (image.getPixelAt(x, y).getAlpha() >= 128)
+                    ++inked;
+        if (font.getTypefaceName() != "DejaVu Sans Mono" || inked < 120)
+        {
+            std::cerr << "The bundled UI font must draw readable glyphs\n";
+            return 5;
+        }
+    }
     if (!checkPairedCapture())
     {
         std::cerr << "A cycle capture should export the audible signal and the matching MIDI hits\n";

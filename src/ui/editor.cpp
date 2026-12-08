@@ -3,6 +3,13 @@
 
 namespace tessel
 {
+juce::Font editorFont(float size)
+{
+    static const auto face = juce::Typeface::createSystemTypefaceFor(
+        tessel_art::DejaVuSansMono_ttf, tessel_art::DejaVuSansMono_ttfSize);
+    return juce::Font(juce::FontOptions(face).withHeight(size));
+}
+
 namespace
 {
 const juce::Colour ink{0xff29374b}, secondary{0xff586373}, line{0xffbdc1c2};
@@ -17,16 +24,11 @@ const std::array<const char*, 8> captions{"Sub & weight", "Note wander", "Width 
 const std::array<const char*, 10> synthIds{"attack", "decay", "sustain", "release", "cutoff", "resonance", "tune", "fine", "velocity_response", "level"};
 const std::array<const char*, 10> synthNames{"Attack", "Decay", "Sustain", "Release", "Cutoff", "Resonance", "Tune", "Fine", "Velocity", "Level"};
 
-juce::Font mono(float size)
-{
-    return juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), size, juce::Font::plain));
-}
-
 void text(juce::Graphics& g, const juce::String& value, juce::Rectangle<int> box,
           float size, juce::Colour colour, juce::Justification align = juce::Justification::centredLeft)
 {
     g.setColour(colour);
-    g.setFont(mono(size));
+    g.setFont(editorFont(size));
     g.drawFittedText(value, box, align, 1);
 }
 
@@ -93,6 +95,7 @@ juce::String knobText(const juce::String& id, double value)
 
 Editor::Skin::Skin()
 {
+    setDefaultSansSerifTypeface(editorFont(13).getTypefacePtr());
     setColour(juce::TextButton::buttonColourId, panel);
     setColour(juce::TextButton::buttonOnColourId, ink);
     setColour(juce::TextButton::textColourOffId, ink);
@@ -122,8 +125,10 @@ juce::Button* Editor::Skin::createDocumentWindowButton(int type)
     return button.release();
 }
 
-juce::Font Editor::Skin::getTextButtonFont(juce::TextButton&, int) { return mono(12); }
-juce::Font Editor::Skin::getComboBoxFont(juce::ComboBox&) { return mono(13); }
+juce::Font Editor::Skin::getTextButtonFont(juce::TextButton&, int) { return editorFont(12); }
+juce::Font Editor::Skin::getComboBoxFont(juce::ComboBox&) { return editorFont(13); }
+juce::Font Editor::Skin::getPopupMenuFont() { return editorFont(14); }
+juce::Font Editor::Skin::getLabelFont(juce::Label& label) { return editorFont(label.getFont().getHeight()); }
 
 void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&,
                                         bool hover, bool down)
