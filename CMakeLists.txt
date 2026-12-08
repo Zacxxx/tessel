@@ -7,6 +7,9 @@ FetchContent_Declare(JUCE
     URL_HASH SHA256=2e62c172517b7e22b1b1f20650a853223da418e197c4bfe27ade56e849abc3e2
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(JUCE)
+if(WIN32)
+    include(cmake/JuceWineRendering.cmake)
+endif()
 
 juce_add_plugin(Tessel
     COMPANY_NAME "Tessel Audio"
