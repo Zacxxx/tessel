@@ -3,6 +3,7 @@
 #include "music.h"
 #include "macro_controls.h"
 #include "slice_editing.h"
+#include "spectral_blur.h"
 
 #include <algorithm>
 #include <array>
@@ -136,6 +137,7 @@ public:
     void prepare(double newRate)
     {
         rate = newRate;
+        spectralBlur.prepare(rate);
         memoryLeft.assign(static_cast<size_t>(rate * 3.0) + 2, 0.0f);
         memoryRight = memoryLeft;
         delayLeft = delayRight = outputLevel = 0.0f;
@@ -150,6 +152,8 @@ public:
         voices = {};
         lastMonoFrequency = 0;
         grainPhase = 0;
+        spectralMix = 0.0f;
+        spectralBlur.reset();
         velocities = {};
         keysDown = {};
         pinned = {};
@@ -463,26 +467,24 @@ public:
                            * 0.071f;
             diffuseRight += (read(memoryRight, 0.043 * settings.details[7][2]) + read(memoryLeft, 0.097 * settings.details[7][2]) - diffuseRight)
                             * 0.069f;
-            if (settings.smearBlur && settings.blur > .001f)
-            {
-                const double spread = .4 + 1.6 * settings.blur;
-                const float smearL = .37f * read(memoryLeft, .016 * spread)
-                                   + .31f * read(memoryRight, .047 * spread)
-                                   + .21f * read(memoryLeft, .092 * spread)
-                                   + .11f * read(memoryRight, .147 * spread);
-                const float smearR = .37f * read(memoryRight, .021 * spread)
-                                   + .31f * read(memoryLeft, .056 * spread)
-                                   + .21f * read(memoryRight, .112 * spread)
-                                   + .11f * read(memoryLeft, .168 * spread);
-                diffuseLeft = std::lerp(diffuseLeft, smearL * 3.2f, .8f);
-                diffuseRight = std::lerp(diffuseRight, smearR * 3.2f, .8f);
-            }
             const float feedback = std::min(.82f, settings.ether * settings.details[6][1] + settings.over[6] * .10f);
             memoryLeft[write] = left + delayLeft * feedback;
             memoryRight[write] = right + delayRight * feedback;
             write = (write + 1) % size;
             left += delayLeft * (settings.ether * 0.71f + settings.over[6] * .15f) + diffuseLeft * (settings.blur * 0.31f + settings.over[7] * .18f);
             right += delayRight * (settings.ether * 0.71f + settings.over[6] * .15f) + diffuseRight * (settings.blur * 0.31f + settings.over[7] * .18f);
+        }
+        const float smearAmount = settings.smearBlur
+            ? std::clamp(settings.blur + settings.over[7] * .38f, 0.0f, 1.0f) : 0.0f;
+        const bool wasSmearing = spectralMix > .001f;
+        spectralMix += (smearAmount - spectralMix) * .003f;
+        if (spectralMix > .001f)
+        {
+            if (!wasSmearing)
+                spectralBlur.reset();
+            const auto [wetL, wetR] = spectralBlur.process(left, right, spectralMix, settings.details[7][2]);
+            left += wetL * spectralMix * .72f;
+            right += wetR * spectralMix * .72f;
         }
         outputLevel += (settings.level - outputLevel) * 0.008f;
         return {saturate(left) * outputLevel, saturate(right) * outputLevel};
@@ -1004,6 +1006,8 @@ private:
         return {channel(sample->left), channel(sample->right.empty() ? sample->left : sample->right)};
     }
 
+    SpectralBlur spectralBlur;
+    float spectralMix = 0.0f;
     std::array<Voice, voiceCount> voices{};
     Repeat repeat;
     std::array<float, 128> velocities{};

@@ -120,5 +120,26 @@ int main()
         }
     }
 
+    tessel::SpectralBlur spectral;
+    spectral.prepare(48000);
+    float spectralTail = 0.0f;
+    for (int frame = 0; frame < 12000; ++frame)
+    {
+        const auto [wetL, wetR] = spectral.process(frame == 512 ? 1.0f : 0.0f, 0.0f, 1.0f, 1.0f);
+        if (!std::isfinite(wetL) || wetR != 0.0f)
+            return 1;
+        if (frame >= 4096)
+            spectralTail += wetL * wetL;
+    }
+    if (spectralTail < 1.0e-5f || spectralTail > 1.0f)
+    {
+        std::cerr << "Spectral blur should leave a bounded tail in the driven channel only\n";
+        return 1;
+    }
+    spectral.reset();
+    for (int frame = 0; frame < 1024; ++frame)
+        if (spectral.process(0.0f, 0.0f, 1.0f, 1.0f) != std::pair{0.0f, 0.0f})
+            return 1;
+
     return 0;
 }

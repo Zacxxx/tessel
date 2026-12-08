@@ -171,7 +171,7 @@ void Editor::Skin::drawButtonBackground(juce::Graphics& g, juce::Button& b, cons
     g.setColour(b.getToggleState() ? paper : ink);
     if (icon == "config")
     {
-        const auto x = 14.0f;
+        const auto x = center.x;
         g.drawEllipse(x - 4.5f, center.y - 4.5f, 9.0f, 9.0f, 1.5f);
         g.fillEllipse(x - 1.2f, center.y - 1.2f, 2.4f, 2.4f);
         for (int i = 0; i < 8; ++i)
@@ -297,18 +297,51 @@ void Editor::Skin::drawRotarySlider(juce::Graphics& g, int x, int y, int w, int 
                cx + dx * disc * 0.81f, cy + dy * disc * 0.81f, large ? 2.4f : 1.6f);
 }
 
-Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
+void Editor::refreshTurtle()
 {
-    appIcon = juce::ImageCache::getFromMemory(tessel_art::tessel_png, tessel_art::tessel_pngSize)
-        .rescaled(24, 24, juce::Graphics::lowResamplingQuality).createCopy();
-    const auto channel = [](int value) { return static_cast<juce::uint8>((value * 3 + 127) / 255 * 85); };
-    for (int y = 0; y < appIcon.getHeight(); ++y)
-        for (int x = 0; x < appIcon.getWidth(); ++x)
+    auto image = juce::ImageFileFormat::loadFrom(turtleImageFile());
+#if JUCE_MAC
+    if (!image.isValid())
+    {
+        const auto font = juce::Font(juce::FontOptions("Apple Color Emoji", 30.0f, juce::Font::plain));
+        const auto face = font.getTypefacePtr();
+        if (face != nullptr && face->getName() == "Apple Color Emoji")
         {
-            const auto pixel = appIcon.getPixelAt(x, y);
-            appIcon.setPixelAt(x, y, {channel(pixel.getRed()), channel(pixel.getGreen()), channel(pixel.getBlue()),
+            juce::Image glyph(juce::Image::ARGB, 36, 36, true, juce::SoftwareImageType{});
+            {
+                juce::Graphics graphics(glyph);
+                graphics.setFont(font);
+                graphics.drawText(juce::String::charToString(0x1f422), glyph.getBounds(), juce::Justification::centred);
+            }
+            if (!glyph.getPixelAt(18, 18).isTransparent())
+                image = std::move(glyph);
+        }
+    }
+#endif
+    if (!image.isValid())
+        image = juce::ImageCache::getFromMemory(tessel_art::tessel_png, tessel_art::tessel_pngSize);
+
+    juce::Image raster(juce::Image::ARGB, 18, 18, true, juce::SoftwareImageType{});
+    {
+        juce::Graphics graphics(raster);
+        graphics.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
+        graphics.drawImageWithin(image, 0, 0, 18, 18, juce::RectanglePlacement::centred);
+    }
+    const auto channel = [](int value) { return static_cast<juce::uint8>((value * 3 + 127) / 255 * 85); };
+    for (int y = 0; y < raster.getHeight(); ++y)
+        for (int x = 0; x < raster.getWidth(); ++x)
+        {
+            const auto pixel = raster.getPixelAt(x, y);
+            raster.setPixelAt(x, y, {channel(pixel.getRed()), channel(pixel.getGreen()), channel(pixel.getBlue()),
                                      pixel.getAlpha()});
         }
+    appIcon = std::move(raster);
+    repaint();
+}
+
+Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
+{
+    refreshTurtle();
     setLookAndFeel(&skin);
     setOpaque(true);
     setSize(designWidth, designHeight);
@@ -358,7 +391,7 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
         details.setTooltip(juce::String("Configure ") + macroNames[i]);
         details.onClick = [this, i] { showMacroDetails(i); };
         addAndMakeVisible(details);
-        knob.setTooltip(knob.getTooltip() + " / Right-click for MIDI learn");
+        knob.setTooltip(knob.getTooltip() + " / Right-click for settings and MIDI learn");
         knob.addMouseListener(this, false);
     }
     for (size_t i = 0; i < synth.size(); ++i)
@@ -369,18 +402,20 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     bind(swing, "swing", "Swing", false);
     bind(gate, "gate", "Gate length", false);
 
-    for (auto* button : {&play, &open, &demo})
+    for (auto* button : {&play, &stop, &open, &demo})
     {
         addAndMakeVisible(*button);
         button->setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
     play.getProperties().set("icon", "play");
-    play.setButtonText({});
-    play.setTitle("Play or stop preview");
-    play.setClickingTogglesState(true);
+    play.setTitle("Play preview");
+    stop.getProperties().set("icon", "stop");
+    stop.setTitle("Stop preview");
+    stop.setTooltip("Stop the built-in preview");
     play.setColour(juce::TextButton::buttonOnColourId, moss);
     play.setTooltip("Play a built-in phrase or arpeggiate your held keys");
-    play.onClick = [this] { processor.preview.store(play.getToggleState(), std::memory_order_relaxed); };
+    play.onClick = [this] { processor.preview.store(true, std::memory_order_relaxed); };
+    stop.onClick = [this] { processor.preview.store(false, std::memory_order_relaxed); };
     open.onClick = [this] { openSample(); };
     for (auto* control : {&editSlices, &zoomOut, &zoomIn, &zoomFit})
         addAndMakeVisible(*control);
@@ -414,6 +449,8 @@ Editor::Editor(Processor& p) : AudioProcessorEditor(p), processor(p)
     demo.onClick = [this] { showSamples(); };
     addAndMakeVisible(update);
     update.getProperties().set("icon", "config");
+    update.setButtonText({});
+    update.setTitle("Config");
     update.setTooltip("Configuration, devices and updates");
     update.onClick = [this] { showConfigMenu(); };
 
@@ -517,16 +554,17 @@ void Editor::resized()
     place(inversion, {730, 178, 73, 29});
     place(sampleRoot, {815, 178, 84, 29});
     place(filter, {912, 178, 134, 29});
-    place(update, {188, 23, 75, 30});
-    place(presets, {269, 23, 70, 30});
+    place(update, {188, 23, 32, 30});
+    place(presets, {226, 23, 74, 30});
     place(captureButton, {456, 23, 76, 30});
     place(cycleCapture, {538, 23, 77, 30});
     place(dragMidi, {621, 23, 76, 30});
     place(dragWav, {703, 23, 76, 30});
-    place(tap, {858, 23, 35, 30});
-    place(latch, {899, 23, 35, 30});
-    place(play, {940, 23, 35, 30});
-    place(panic, {981, 23, 35, 30});
+    place(tap, {844, 23, 30, 30});
+    place(latch, {879, 23, 30, 30});
+    place(play, {914, 23, 30, 30});
+    place(stop, {949, 23, 30, 30});
+    place(panic, {984, 23, 30, 30});
     place(headerFullscreen, {1032, 20, 32, 29});
     positionFullscreenButton();
     for (int i = 0; i < 16; ++i)
@@ -569,7 +607,7 @@ void Editor::paint(juce::Graphics& g)
             g.fillRect(x, y, 1, 1);
 
     g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-    g.drawImageWithin(appIcon, 23, 19, 38, 38, juce::RectanglePlacement::centred);
+    g.drawImageWithin(appIcon, 24, 20, 36, 36, juce::RectanglePlacement::centred);
     {
         juce::Graphics::ScopedSaveState saved(g);
         g.addTransform(juce::AffineTransform::scale(.75f).translated(68.0f, 27.0f));
@@ -577,7 +615,7 @@ void Editor::paint(juce::Graphics& g)
     }
     const int learning = processor.learningMacro();
     text(g, learning >= 0 ? "Move CC / " + juce::String(macroNames[static_cast<size_t>(learning)]) : presetName,
-         {347, 24, 103, 28}, 12, learning >= 0 ? clay : secondary);
+         {309, 24, 137, 28}, 12, learning >= 0 ? clay : secondary);
     text(g, captureMessage, {456, 53, 323, 17}, 11, secondary);
     text(g, "MIDI", {790, 18, 40, 18}, 11, ink);
     g.setColour(midiMeter > 0.1f ? moss : line);
@@ -799,7 +837,7 @@ void Editor::mouseDown(const juce::MouseEvent& event)
         if (event.eventComponent == &macros[i])
         {
             if (event.mods.isPopupMenu())
-                showMidiLearn(static_cast<int>(i), macros[i]);
+                showMacroDetails(i);
             return;
         }
 
@@ -947,12 +985,7 @@ void Editor::timerCallback()
     meter = std::max(next, meter * 0.84f);
     const bool playing = processor.preview.load(std::memory_order_relaxed);
     play.setToggleState(playing, juce::dontSendNotification);
-    const auto playIcon = playing ? "stop" : "play";
-    if (play.getProperties().getWithDefault("icon", "").toString() != playIcon)
-    {
-        play.getProperties().set("icon", playIcon);
-        play.repaint();
-    }
+    stop.setEnabled(playing);
     const auto current = processor.activeStep.load(std::memory_order_relaxed);
     const int fixedLength = Processor::cycleLengths[static_cast<size_t>(processor.value("cycle"))];
     const int length = fixedLength > 0 ? fixedLength : processor.patternSteps.load(std::memory_order_relaxed);

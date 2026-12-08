@@ -93,6 +93,7 @@ void Editor::refreshCapture()
             // plugin/editor close and subsequent captures.
             const auto directory = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                 .getChildFile("Tessel/Captures");
+            const bool lengthLimited = take->hitLimit();
             const auto name = "Tessel-" + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S")
                 + "-" + juce::Uuid().toString().substring(0, 8);
             const auto midi = directory.getChildFile(name + ".mid");
@@ -107,7 +108,7 @@ void Editor::refreshCapture()
                     wav.deleteFile();
                 }
             }
-            juce::MessageManager::callAsync([editor, result, midi, wav]
+            juce::MessageManager::callAsync([editor, result, midi, wav, lengthLimited]
             {
                 if (!editor)
                     return;
@@ -117,7 +118,8 @@ void Editor::refreshCapture()
                     editor->capturedMidi = midi;
                     editor->capturedWav = wav;
                 }
-                editor->captureMessage = result.wasOk() ? "Take ready" : result.getErrorMessage();
+                editor->captureMessage = result.failed() ? result.getErrorMessage()
+                    : lengthLimited ? "Capture limit reached / partial take" : "Take ready";
                 editor->refreshCapture();
             });
         }));

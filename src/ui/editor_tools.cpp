@@ -222,10 +222,21 @@ public:
         updateHeight();
     }
 
+    void addAction(const juce::String& text, std::function<void()> action)
+    {
+        auto& control = *rows.emplace_back(std::make_unique<Row>());
+        control.action = std::make_unique<juce::TextButton>(text);
+        control.action->setBounds(14, rowY(), 296, 26);
+        control.action->onClick = std::move(action);
+        addAndMakeVisible(*control.action);
+        updateHeight();
+    }
+
 private:
     struct Row
     {
         juce::Label label;
+        std::unique_ptr<juce::TextButton> action;
         std::unique_ptr<juce::Slider> slider;
         std::unique_ptr<juce::ToggleButton> toggle;
         std::unique_ptr<juce::ComboBox> choice;
@@ -275,6 +286,23 @@ void Editor::showMacroDetails(size_t index)
         panel->addChoice("blur_style", "Blur mode");
     for (const auto& control : macroControls[index])
         panel->addSlider(control.id, control.name);
+    const int macroIndex = static_cast<int>(index);
+    const int address = processor.macroController(macroIndex);
+    const bool waiting = processor.learningMacro() == macroIndex;
+    panel->addAction(waiting ? "Cancel MIDI learn" : "Learn MIDI CC", [this, macroIndex, waiting]
+    {
+        processor.learnMacro(waiting ? -1 : macroIndex);
+        macroPanel->dismiss();
+    });
+    if (address >= 0)
+    {
+        const auto mapping = "Clear CC " + juce::String(address % 128) + " / Channel " + juce::String(address / 128 + 1);
+        panel->addAction(mapping, [this, macroIndex]
+        {
+            processor.clearMacroController(macroIndex);
+            macroPanel->dismiss();
+        });
+    }
     openSettingsPanel(std::move(panel), macroButtons[index]);
 }
 
@@ -355,6 +383,7 @@ void Editor::setupPerformanceControls()
     windowFullscreen.setTooltip("Enter fullscreen (F11)");
     headerFullscreen.setTitle("Exit fullscreen");
     headerFullscreen.onClick = windowFullscreen.onClick = [this] { toggleFullscreen(); };
+    panic.setTitle("Panic");
     panic.setTooltip("Stop all voices, audition, arpeggiation and delay tails");
     panic.onClick = [this] { stopNotes(); };
     tap.setTooltip("Tap twice or more to set the internal tempo");
@@ -550,17 +579,11 @@ void Editor::stopNotes()
 
 void Editor::showTempoMenu()
 {
-    const bool followsHost = processor.value("sync") > 0.5f;
-    juce::PopupMenu menu;
-    menu.setLookAndFeel(&skin);
-    menu.addItem(1, "Follow DAW tempo and transport", !standalone, followsHost && !standalone);
-    menu.addItem(2, "Use internal tempo", true, !followsHost || standalone);
-    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&bpm),
-                      [editor = juce::Component::SafePointer<Editor>(this)](int selection)
-    {
-        if (editor && selection > 0)
-            editor->processor.setValue("sync", selection == 1 ? 1.0f : 0.0f);
-    });
+    auto panel = std::make_unique<SettingsPanel>(processor.parameters, "Tempo settings");
+    if (!standalone)
+        panel->addToggle("sync", "Lock to DAW");
+    panel->addSlider("bpm", "Internal tempo", " BPM");
+    openSettingsPanel(std::move(panel), bpm);
 }
 
 void Editor::tapTempo()
@@ -710,33 +733,6 @@ void Editor::saveYourPreset()
         field->grabKeyboardFocus();
         field->selectAll();
     }
-}
-
-void Editor::showMidiLearn(int index, juce::Component& macro)
-{
-    juce::PopupMenu menu;
-    menu.setLookAndFeel(&skin);
-    menu.addItem(4, "Macro settings");
-    const int address = processor.macroController(index);
-    const bool waiting = processor.learningMacro() == index;
-    menu.addItem(1, waiting ? "Cancel MIDI learn" : "Learn MIDI CC");
-    if (address >= 0)
-    {
-        menu.addItem(2, "CC " + juce::String(address % 128) + " / Channel " + juce::String(address / 128 + 1), false);
-        menu.addItem(3, "Clear mapping");
-    }
-    menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&macro),
-                       [editor = juce::Component::SafePointer<Editor>(this), index, waiting](int choice)
-    {
-        if (!editor)
-            return;
-        if (choice == 1)
-            editor->processor.learnMacro(waiting ? -1 : index);
-        else if (choice == 4)
-            editor->showMacroDetails(static_cast<size_t>(index));
-        else if (choice == 3)
-            editor->processor.clearMacroController(index);
-    });
 }
 
 void Editor::applyFactoryPreset(int choice)

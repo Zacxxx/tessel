@@ -15,6 +15,7 @@ public:
     class Take
     {
     public:
+        bool hitLimit() const { return lengthLimitReached; }
         juce::Result write(const juce::File& midi, const juce::File& wav) const;
 
     private:
@@ -44,6 +45,7 @@ public:
         std::array<ActiveNote, Engine::voiceCount> active{};
         std::array<unsigned, 128> channels{};
         const Mode mode;
+        bool lengthLimitReached = false;
         int frames = 0, numChannels = 0, cyclesRemaining;
         double sampleRate = 0, ticks = 0, lastBpm = 0, ticksPerFrame = 0;
     };

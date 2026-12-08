@@ -20,6 +20,28 @@ public:
     }
 };
 
+bool checkTransportLayout()
+{
+    tessel::Processor processor;
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    juce::Rectangle<int> previous;
+    for (const auto* title : {"Config", "Latch", "Play preview", "Stop preview", "Panic"})
+    {
+        const auto controls = editor->getChildren();
+        const auto found = std::find_if(controls.begin(), controls.end(), [title](const juce::Component* component)
+        {
+            return component->getTitle() == title;
+        });
+        if (found == controls.end())
+            return false;
+        const auto bounds = (*found)->getBoundsInParent();
+        if (bounds.isEmpty() || bounds.getBottom() > 76 || previous.getRight() >= bounds.getX())
+            return false;
+        previous = bounds;
+    }
+    return true;
+}
+
 bool checkPairedCapture(int cycles)
 {
     using Capture = tessel::PerformanceCapture;
@@ -113,6 +135,11 @@ bool checkPairedCapture(int cycles)
 int main()
 {
     juce::ScopedJuceInitialiser_GUI initialise;
+    if (!checkTransportLayout())
+    {
+        std::cerr << "Transport buttons must have accessible titles and separate bounds in the header\n";
+        return 6;
+    }
     {
         const auto font = tessel::editorFont(14);
         juce::Image image(juce::Image::ARGB, 180, 30, true, juce::SoftwareImageType{});

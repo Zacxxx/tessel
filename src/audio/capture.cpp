@@ -93,6 +93,7 @@ bool PerformanceCapture::record(const Engine& engine, float left, float right, i
 
     if (!take->append(voices, left, right, bpm))
     {
+        take->lengthLimitReached = true;
         finish();
         return false;
     }

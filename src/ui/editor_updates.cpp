@@ -47,8 +47,6 @@ void Editor::checkUpdates(bool manual)
         return;
 
     releaseBusy = true;
-    if (manual)
-        update.setButtonText("Checking");
     processor.enqueueUpdate([editor = juce::Component::SafePointer<Editor>(this), manual]
     {
         updates::Release available;
@@ -60,7 +58,6 @@ void Editor::checkUpdates(bool manual)
             editor->releaseBusy = false;
             editor->release = available;
             const bool found = available.version.isNotEmpty();
-            editor->update.setButtonText(found ? "Config  •" : "Config");
             editor->update.setToggleState(found, juce::dontSendNotification);
             if (manual && !found)
                 message(editor, result.wasOk() ? "Tessel " JucePlugin_VersionString " is up to date."
@@ -97,6 +94,40 @@ juce::File Editor::updateTarget() const
     return {};
 }
 
+juce::File Editor::turtleImageFile()
+{
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("Tessel/turtle.png");
+}
+
+void Editor::chooseTurtle()
+{
+    chooser = std::make_unique<juce::FileChooser>("Choose a turtle PNG", juce::File{}, "*.png");
+    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                         [editor = juce::Component::SafePointer<Editor>(this)](const juce::FileChooser& result)
+    {
+        const auto file = result.getResult();
+        if (!editor || file == juce::File{})
+            return;
+        auto destination = turtleImageFile();
+        const auto bytes = file.getSize();
+        if (bytes <= 0 || bytes > 2 * 1024 * 1024 || !juce::ImageFileFormat::loadFrom(file).isValid())
+        {
+            message(editor, "Choose a valid PNG under 2 MB.");
+            return;
+        }
+        juce::MemoryBlock contents;
+        if (file != destination && (!file.loadFileAsData(contents)
+            || destination.getParentDirectory().createDirectory().failed()
+            || !destination.replaceWithData(contents.getData(), contents.getSize())))
+        {
+            message(editor, "Could not save the turtle image.");
+            return;
+        }
+        editor->refreshTurtle();
+    });
+}
+
 void Editor::showConfigMenu()
 {
     juce::PopupMenu menu;
@@ -111,6 +142,9 @@ void Editor::showConfigMenu()
     keys.addItem(6, "Octave up");
     menu.addSubMenu("Keyboard", keys);
     menu.addSeparator();
+    menu.addItem(8, "Choose turtle image…");
+    if (turtleImageFile().existsAsFile())
+        menu.addItem(9, "Reset turtle image");
     menu.addItem(7, "www.zachari.xyz");
     menu.setLookAndFeel(&skin);
     menu.showMenuAsync(juce::PopupMenu::Options{}.withTargetComponent(&update),
@@ -126,6 +160,13 @@ void Editor::showConfigMenu()
             case 4: editor->layout.triggerClick(); break;
             case 5: editor->changeKeyboardOctave(-1); break;
             case 6: editor->changeKeyboardOctave(1); break;
+            case 8: editor->chooseTurtle(); break;
+            case 9:
+                if (turtleImageFile().deleteFile())
+                    editor->refreshTurtle();
+                else
+                    message(editor, "Could not reset the turtle image.");
+                break;
             case 7: juce::URL("https://www.zachari.xyz").launchInDefaultBrowser(); break;
             default: break;
         }
@@ -195,7 +236,6 @@ void Editor::downloadUpdate(bool install, bool automatic)
                                       .getChildFile("Tessel Updates");
     const auto destination = folder.getChildFile(available.asset);
     releaseBusy = true;
-    update.setButtonText("Updating...");
     processor.enqueueUpdate([editor = juce::Component::SafePointer<Editor>(this), available, destination, target,
                         install, automatic, standaloneMode = standalone]
     {
@@ -208,7 +248,6 @@ void Editor::downloadUpdate(bool install, bool automatic)
                 return;
             editor->releaseBusy = false;
             editor->releaseInstalled = result.wasOk() && install;
-            editor->update.setButtonText(editor->releaseInstalled ? "Config  •" : "Config");
             if (result.failed())
             {
                 editor->update.setTooltip(result.getErrorMessage());

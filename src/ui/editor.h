@@ -117,6 +117,9 @@ private:
     void showConfigMenu();
     void drawBurn(juce::Graphics&, int index, int center, float heat) const;
     void showTempoMenu();
+    void refreshTurtle();
+    void chooseTurtle();
+    static juce::File turtleImageFile();
     void showFilterSettings();
     void showVoiceSettings();
     void openSettingsPanel(std::unique_ptr<juce::Component>, juce::Component& anchor);
@@ -129,7 +132,6 @@ private:
     void positionFullscreenButton();
     juce::AffineTransform designTransform() const;
     void showPresetMenu();
-    void showMidiLearn(int, juce::Component&);
     void applyFactoryPreset(int);
     static juce::String applyFactoryPresetTo(Processor&, int);
     void loadPreset(const juce::File&);
@@ -156,7 +158,7 @@ private:
     juce::Slider bpm, swing, gate;
     juce::ComboBox mode, order, division, octave, slice, playMode, cycle, key, scaleSelector, chord, inversion, sampleRoot, filter;
     juce::TextButton perfect{"Perfect Note"}, update{"Config"}, windowFullscreen, headerFullscreen;
-    juce::TextButton play{"Play"}, arp{"ARP"}, open{"Import audio"}, demo{"Samples"};
+    juce::TextButton play, stop, arp{"ARP"}, open{"Import audio"}, demo{"Samples"};
     juce::TextButton latch{"Latch"}, presets{"Presets"}, panic{},
         typing{"Keys"}, layout{"QWERTY"}, lower{"-"}, higher{"+"}, tap{};
     StepButton voiceSettings;

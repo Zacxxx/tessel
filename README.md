@@ -97,7 +97,7 @@ Tessel is licensed under GNU AGPL version 3. See [LICENSE](LICENSE). The release
 
 ## Envoyer une prise vers FL Studio ou Ableton Live
 
-1. Clique sur **Capture** pour démarrer à la première note, puis sur **Finish** pour terminer. Le bouton **Cycles** propose de 1 à 16 cycles et enregistre à partir du pas 1, même si ce pas est muet. Lance **Play**, ou joue des notes en mode ARP. La durée maximale d’une prise est de 60 secondes.
+1. Clique sur **Capture** pour démarrer à la première note, puis sur **Finish** pour terminer. Le bouton **Cycles** propose de 1 à 16 cycles et enregistre à partir du pas 1, même si ce pas est muet. Lance **Play**, ou joue des notes en mode ARP. La durée maximale d’une prise est de 60 secondes. Tessel signale une prise partielle si elle atteint cette limite.
 2. Glisse **Drag MIDI** dans le Piano Roll de FL Studio ou vers une piste MIDI de Live. Le fichier contient les hauteurs, vélocités et durées jouées, y compris les répétitions et les variations de probabilité de la prise.
 3. Glisse **Drag WAV** dans la Playlist de FL Studio ou vers une piste audio de Live. Le WAV 24 bits contient la sortie de Tessel, avec les slices, le filtre et les effets. Pour garder la queue des effets, utilise **Capture** et clique sur **Finish** après l’avoir laissée sonner.
 
@@ -105,4 +105,6 @@ Un clic sur **Drag MIDI** ou **Drag WAV** permet aussi d’enregistrer le fichie
 
 **Voice settings** règle la limite de voix et propose le glide et le legato pour les synthés en mono. Le clic droit sur le tempo choisit la synchro DAW et celui sur **Filter Shape** ouvre le cutoff et la résonance.
 
-**Glitch** propose un mode granulaire avec répétitions et un mode **Legacy bitcrush**. Les sauvegardes existantes qui précèdent ce réglage gardent le mode historique. Le mode **Smear** de **Blur** étale les transitoires par diffusion stéréo.
+**Glitch** propose un mode granulaire avec répétitions et un mode **Legacy bitcrush**. Les sauvegardes existantes qui précèdent ce réglage gardent le mode historique. Le mode **Smear** de **Blur** étale les transitoires en prolongeant leur énergie par bandes de fréquences, avec traitement stéréo.
+
+Dans **Config**, **Choose turtle image…** permet de choisir un PNG local pour l’emblème. Il est affiché sur une grille de 18 × 18 et une palette RVB de 64 couleurs au maximum. Sur macOS, Tessel peut utiliser la tortue emoji fournie par le système.
