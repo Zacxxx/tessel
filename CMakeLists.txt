@@ -3,13 +3,10 @@ project(Tessel VERSION 0.7.2 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
-    URL https://codeload.github.com/juce-framework/JUCE/tar.gz/refs/tags/8.0.12
-    URL_HASH SHA256=dec1a8baee5aaec4502b717a421b850e257ab7e9c2efd03766185ec1957cf102
+    URL https://codeload.github.com/juce-framework/JUCE/tar.gz/refs/tags/8.0.18-security
+    URL_HASH SHA256=2e62c172517b7e22b1b1f20650a853223da418e197c4bfe27ade56e849abc3e2
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(JUCE)
-if(WIN32)
-    include(cmake/JuceWineRendering.cmake)
-endif()
 
 juce_add_plugin(Tessel
     COMPANY_NAME "Tessel Audio"
