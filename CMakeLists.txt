@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Tessel VERSION 0.7.1 LANGUAGES C CXX)
+project(Tessel VERSION 0.7.2 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
@@ -7,6 +7,9 @@ FetchContent_Declare(JUCE
     URL_HASH SHA256=dec1a8baee5aaec4502b717a421b850e257ab7e9c2efd03766185ec1957cf102
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(JUCE)
+if(WIN32)
+    include(cmake/JuceWineRendering.cmake)
+endif()
 
 juce_add_plugin(Tessel
     COMPANY_NAME "Tessel Audio"
